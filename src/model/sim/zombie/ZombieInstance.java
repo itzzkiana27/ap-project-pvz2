@@ -7,6 +7,7 @@ import model.inGame.zombie.ZombieDefinition;
 import model.inGame.zombie.ZombieEffectState;
 import model.inGame.zombie.ZombieEffectType;
 import model.sim.Damageable;
+import screen.gameplay.ZombieRenderable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,7 +19,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 /** A continuous-position zombie used by the command-driven simulation. */
-public class ZombieInstance implements Damageable {
+public class ZombieInstance implements Damageable, ZombieRenderable {
 
     private static final AtomicLong IDS = new AtomicLong();
 
@@ -357,4 +358,34 @@ public class ZombieInstance implements Damageable {
         state = State.DEAD;
     }
 
+
+    public int getHealth() { return hp; }
+    public int getMaxHealth() { return spec.getHealth(); }
+
+    public ZombieArmorPart findArmorPart(String armorName) {
+        if (armorName == null) return null;
+        for (ZombieArmorPart part : armorParts) {
+            if (part.getName().equalsIgnoreCase(armorName)) {
+                return part;
+            }
+        }
+        return null;
+    }
+
+    public boolean isStunned() {
+        return effects.containsKey(ZombieEffectType.STUNNED);
+    }
+
+    public boolean isPoisoned() {
+        return effects.containsKey(ZombieEffectType.POISONED);
+    }
+
+    public boolean isHypnotized() {
+        return effects.containsKey(ZombieEffectType.HYPNOTIZED);
+    }
+
+    // NEW — alias so ZombieVisualStateResolver.resolve(...) works unmodified.
+    public double getSpeedTilesPerSecond() {
+        return effectiveSpeed();
+    }
 }

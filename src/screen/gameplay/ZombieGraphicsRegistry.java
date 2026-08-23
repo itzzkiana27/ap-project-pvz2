@@ -506,7 +506,7 @@ public final class ZombieGraphicsRegistry {
     }
 
     public static ZombieAnimationInfo resolveAnimation(
-            Zombie zombie,
+            ZombieRenderable zombie,
             List<ZombieAnimationInfo> animations
     ) {
         if (zombie == null || animations == null || animations.isEmpty()) {
@@ -556,7 +556,7 @@ public final class ZombieGraphicsRegistry {
      * The actor chooses the first clip that actually exists in the PAM.
      */
     public static String[] clipCandidates(
-            Zombie zombie,
+            ZombieRenderable zombie,
             ZombieVisualState state
     ) {
         if (zombie == null || state == null) {
@@ -1064,7 +1064,7 @@ public final class ZombieGraphicsRegistry {
     }
 
     private static boolean any(
-            Zombie zombie,
+            ZombieRenderable zombie,
             String... flags
     ) {
         for (String flag : flags) {
@@ -1077,7 +1077,7 @@ public final class ZombieGraphicsRegistry {
     }
 
     private static boolean bool(
-            Zombie zombie,
+            ZombieRenderable zombie,
             String flag
     ) {
         return zombie.getBooleanState(flag);

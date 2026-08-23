@@ -7,13 +7,14 @@ import model.enums.PlantTag;
 import model.enums.PlantType;
 import model.inGame.zombie.Zombie;
 import model.sim.Damageable;
+import screen.gameplay.PlantRenderable;
 
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
-public class Plant implements Damageable {
+public class Plant implements PlantRenderable {
     private final PlantDefinition definition;
     private final PlantDefinition effectiveDefinition;
     private final int level;

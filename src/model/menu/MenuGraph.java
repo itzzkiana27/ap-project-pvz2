@@ -97,7 +97,7 @@ public final class MenuGraph {
         exits.put(MenuName.GREENHOUSE, MenuExit.returnTo(MenuName.GAME));
         exits.put(MenuName.TRAVEL_LOG, MenuExit.returnTo(MenuName.GAME));
         exits.put(MenuName.MINIGAME, MenuExit.returnTo(MenuName.TRAVEL_LOG));
-        exits.put(MenuName.SCORED_GAME, MenuExit.returnTo(MenuName.MAIN));
+        exits.put(MenuName.SCORED_GAME, MenuExit.returnTo(MenuName.GAME));
         exits.put(MenuName.SHOP, MenuExit.returnTo(MenuName.GREENHOUSE));
         exits.put(MenuName.PLANT_SELECTION, MenuExit.returnTo(MenuName.GAME));
         exits.put(MenuName.GAMEPLAY, MenuExit.returnTo(MenuName.GAME));

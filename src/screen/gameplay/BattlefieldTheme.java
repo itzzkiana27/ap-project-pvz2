@@ -9,7 +9,7 @@ import model.config.GameWorld;
  * PVZ2 atlas sheets. Board coordinates use the crop's top-left pixel space;
  * {@link BattlefieldLayout} converts them into the 1280x720 Scene2D space.</p>
  */
-public enum BattlefieldTheme {
+public enum BattlefieldTheme implements BoardCalibration{
     ANCIENT_EGYPT(
             GameWorld.ANCIENT_EGYPT,
             "ui/gameplay/backgrounds/egypt.png",

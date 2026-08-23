@@ -5,6 +5,7 @@ import model.Position;
 import model.enums.DamageType;
 import model.enums.ZombieType;
 import model.inGame.projectile.Projectile;
+import screen.gameplay.ZombieRenderable;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,7 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 
-public class Zombie {
+public class Zombie implements ZombieRenderable {
     private static final double EAT_DAMAGE_SCALE = 0.50;
 
     private static final AtomicLong IDS = new AtomicLong();

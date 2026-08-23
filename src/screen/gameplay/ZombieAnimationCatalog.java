@@ -80,7 +80,7 @@ public final class ZombieAnimationCatalog {
     }
 
     public static ZombieAnimationInfo findForZombie(
-            Zombie zombie,
+            ZombieRenderable zombie,
             List<ZombieAnimationInfo> animations
     ) {
         ZombieAnimationInfo info =

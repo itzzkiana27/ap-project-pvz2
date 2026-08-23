@@ -7,7 +7,7 @@ public final class ZombieVisualStateResolver {
     private ZombieVisualStateResolver() {
     }
 
-    public static ZombieVisualState resolve(Zombie zombie) {
+    public static ZombieVisualState resolve(ZombieRenderable zombie) {
         if (zombie == null || zombie.isDead()) {
             return ZombieVisualState.DEAD;
         }

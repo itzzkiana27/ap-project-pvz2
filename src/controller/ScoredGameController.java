@@ -2,6 +2,7 @@ package controller;
 
 import model.Result;
 import model.Store;
+import model.scored.ScoredGameBoardSnapshot;
 import service.ScoredGameService;
 
 import java.util.List;
@@ -32,5 +33,12 @@ public final class ScoredGameController {
 
     public Result<List<String>> cheatReleaseNuke() {
         return service.cheatReleaseNuke(Store.getLoggedInUser());
+    }
+    public Result<ScoredGameBoardSnapshot> boardSnapshot() {
+        return service.boardSnapshot(Store.getLoggedInUser());
+    }
+    // ScoredGameController.java — add
+    public Result<model.sim.MiniGameSimulation> boardSimulation() {
+        return service.boardSimulation(Store.getLoggedInUser());
     }
 }

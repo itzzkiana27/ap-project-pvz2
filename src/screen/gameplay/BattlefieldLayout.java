@@ -8,29 +8,29 @@ public final class BattlefieldLayout {
     public static final int ROWS = 5;
     public static final int COLUMNS = 9;
 
-    private final BattlefieldTheme theme;
+    private final BoardCalibration calibration;
     private final float viewportWidth;
     private final float viewportHeight;
     private final Rectangle boardBounds;
     private final float cellWidth;
     private final float cellHeight;
 
-    public BattlefieldLayout(BattlefieldTheme theme, float viewportWidth, float viewportHeight) {
-        this.theme = theme;
+    public BattlefieldLayout(BoardCalibration calibration, float viewportWidth, float viewportHeight) {
+        this.calibration = calibration;
         this.viewportWidth = viewportWidth;
         this.viewportHeight = viewportHeight;
 
-        float left = sourceX(theme.boardLeft());
-        float right = sourceX(theme.boardRight());
-        float top = sourceY(theme.boardTop());
-        float bottom = sourceY(theme.boardBottom());
+        float left = sourceX(calibration.boardLeft());
+        float right = sourceX(calibration.boardRight());
+        float top = sourceY(calibration.boardTop());
+        float bottom = sourceY(calibration.boardBottom());
         boardBounds = new Rectangle(left, bottom, right - left, top - bottom);
         cellWidth = boardBounds.width / COLUMNS;
         cellHeight = boardBounds.height / ROWS;
     }
 
-    public BattlefieldTheme theme() {
-        return theme;
+    public BoardCalibration calibration() {
+        return calibration;
     }
 
     public Rectangle boardBounds() {
@@ -71,7 +71,7 @@ public final class BattlefieldLayout {
 
     /**
      * Mower slot just to the left of the first board column. The width is based
-     * on a cell so every chapter remains aligned after calibration tweaks.
+     * on a cell so every board remains aligned after calibration tweaks.
      */
     public Rectangle mowerBounds(int row) {
         float width = cellWidth * 0.92f;
@@ -95,11 +95,11 @@ public final class BattlefieldLayout {
     }
 
     public float sourceX(float sourceX) {
-        return sourceX / theme.sourceWidth() * viewportWidth;
+        return sourceX / calibration.sourceWidth() * viewportWidth;
     }
 
     /** Converts a top-left source-image y coordinate into Scene2D bottom-left y. */
     public float sourceY(float sourceYFromTop) {
-        return viewportHeight - sourceYFromTop / theme.sourceHeight() * viewportHeight;
+        return viewportHeight - sourceYFromTop / calibration.sourceHeight() * viewportHeight;
     }
 }

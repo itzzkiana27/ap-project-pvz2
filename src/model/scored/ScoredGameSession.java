@@ -226,6 +226,7 @@ public final class ScoredGameSession {
         for (var damageable : context.getWorld().getPlants()) {
             if (damageable instanceof PlantInstance plant && !plant.isDead() && plant.isActive()) {
                 livePlants.add(plant);
+                plant.advanceAge(1.0 / TickContext.TICKS_PER_SECOND); // NEW
             }
         }
         for (PlantInstance plant : livePlants) {
@@ -237,6 +238,9 @@ public final class ScoredGameSession {
             int damage = Math.max(0, definition.getDamage());
             if (damage <= 0) continue;
             List<ZombieInstance> targets = targetsFor(plant, context.getWorld().getZombieInstances());
+            if (!targets.isEmpty()) {
+                plant.markAttacked(); // NEW — only fires when there's actually a target, matching real behavior
+            }
             int killedByShot = 0;
             for (ZombieInstance zombie : targets) {
                 if (zombie.isDead()) continue;

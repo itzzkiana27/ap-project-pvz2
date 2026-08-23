@@ -47,14 +47,24 @@ public final class PamEnvironmentActor extends Actor {
         this.timeScale = timeScale <= 0f ? 1f : timeScale;
     }
 
+    /**
+     * Starts cycling through {@link #setIdleClips}. If no idle clips were ever
+     * set (a caller forgot to call {@link #setIdleClips} first — this has
+     * happened before, see {@code ScoredGameBoardScreen.syncZombies}), this
+     * falls back to whatever {@link #clip} is already showing instead of
+     * throwing: an actor that just keeps its current pose is a much smaller
+     * problem than a crashed render thread.
+     */
     public void resumeIdleCycle() {
         if (!idleMode) {
             idleMode = true;
             idleIndex = 0;
             idleTimer = 0f;
-            this.clip = idleClips.get(0);
-            this.stateTime = 0f;
-            this.failed = false;
+            if (!idleClips.isEmpty()) {
+                this.clip = idleClips.get(0);
+                this.stateTime = 0f;
+                this.failed = false;
+            }
         }
         this.timeScale = 1f; // idle always plays at normal speed
     }
@@ -76,7 +86,7 @@ public final class PamEnvironmentActor extends Actor {
     public void act(float delta) {
         super.act(delta);
         stateTime += delta * timeScale;
-        if (idleMode) {
+        if (idleMode && !idleClips.isEmpty()) {
             idleTimer += delta;
             if (idleTimer >= idleCycleSeconds) {
                 idleTimer -= idleCycleSeconds;

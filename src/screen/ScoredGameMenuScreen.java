@@ -7,14 +7,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.ImageButton;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.Window;
+import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
@@ -25,6 +18,7 @@ import controller.MenuController;
 import controller.ScoredGameController;
 import model.Result;
 import pvz.libpvz.pam.PamPlayer;
+import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.gameplay.MiowPointAwardLayer;
 import service.ScoredGameAward;
@@ -37,9 +31,9 @@ import java.util.Map;
  *
  * <p>This screen does not render the mini-game board itself; it lets the
  * player attempt to start today's run, inspect the full status on demand,
- * and forfeit a running attempt, then return to Adventure. Wiring the actual
- * scored-game board screen (planting/sun-collection UI) is left for a
- * follow-up once that screen exists.</p>
+ * and forfeit a running attempt, then return to Adventure. Pressing START
+ * on a successful attempt hands off to {@link ScoredGameBoardScreen}, which
+ * renders the actual planting/sun-collection board.</p>
  */
 public final class ScoredGameMenuScreen implements Screen {
 
@@ -49,15 +43,18 @@ public final class ScoredGameMenuScreen implements Screen {
     private static final String ADVENTURE_ASSET_ROOT = "ui/adventure/";
 
     private final PvzGame game;
+    private final App app;
     private final ScoredGameController scoredGameController;
     private final MenuController menuController;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
 
-    // TODO: wire in this project's real PamPlayer + pam asset root (the same
-    // instances GameplayScreen builds) so the MiowPoint award widget can
-    // actually render its PAM clips. Left null-safe in the meantime.
-    private final PamPlayer pamPlayer = null;
-    private final FileHandle pamRoot = null;
+    // Real PamPlayer + TextureBank instances built in initializePam(), mirroring
+    // GameplayScreen's setup, so MiowPointAwardLayer can actually render its
+    // PAM clips. Every call site null-checks pamPlayer before using it, so a
+    // missing/failed asset load degrades to no PAM visuals rather than a crash.
+    private PamPlayer pamPlayer;
+    private FileHandle pamRoot;
+    private TextureBank pamTextures;
 
     private Stage stage;
     private Skin skin;
@@ -67,6 +64,7 @@ public final class ScoredGameMenuScreen implements Screen {
 
     public ScoredGameMenuScreen(PvzGame game, App app) {
         this.game = game;
+        this.app = app;
         this.scoredGameController = app.getScoredGameController();
         this.menuController = app.getMenuController();
     }
@@ -78,6 +76,7 @@ public final class ScoredGameMenuScreen implements Screen {
         PvzSkinExtras.ensureDialogStyle(skin);
         toast = new ToastManager(stage, skin);
         Gdx.input.setInputProcessor(stage);
+        initializePam();
         miowLayer = new MiowPointAwardLayer(pamPlayer, pamRoot, skin);
         rebuild();
     }
@@ -118,7 +117,8 @@ public final class ScoredGameMenuScreen implements Screen {
         back.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = menuController.enterMenu("adventure");
+                Result<String> result = menuController.exitMenu();
+
                 if (result.getStatus()) {
                     game.goToScreenForCurrentMenu();
                 } else {
@@ -132,21 +132,31 @@ public final class ScoredGameMenuScreen implements Screen {
 
     private Table buildContent() {
         Table content = new Table();
-        content.center();
+        content.top().left();
+        content.padLeft(180f);
+        content.padTop(240f);
 
-        Label title = new Label("SCORED GAME", skin, "medium_outline");
-        content.add(title).padBottom(20f).row();
+        Image logo = new Image(
+                new Texture(SCORED_GAME_ASSET_ROOT + "scoredgameLogo.png"));
+
+        content.add(logo)
+                .left()
+                .size(275f, 150f)
+                .padTop(-100f)
+                .padLeft(-50f)
+                .row();
 
         String fullStatus = ScoredGameAward.stripAwardMarker(
                 scoredGameController.status().getMessage());
 
         Label summaryLabel = new Label(summarize(fullStatus), skin);
         summaryLabel.setWrap(true);
-        summaryLabel.setAlignment(Align.center);
-        content.add(summaryLabel).width(560f).padBottom(16f).row();
+        summaryLabel.setAlignment(Align.left);
+        content.add(summaryLabel).width(560f).left().padBottom(16f).row();
 
         Table buttons = new Table();
-        buttons.defaults().padRight(10f);
+        buttons.left();
+        buttons.defaults().left().padBottom(10f);
 
         TextButton start = new TextButton("START", skin, "purple");
         start.addListener(new ChangeListener() {
@@ -157,12 +167,10 @@ public final class ScoredGameMenuScreen implements Screen {
                     toast.showError(ScoredGameAward.stripAwardMarker(result.getMessage()));
                     return;
                 }
-                rebuild();
-                toast.showInfo("Scored-game board screen is not connected yet.");
-                checkForMiowPointAward(result);
+                game.setScreen(new ScoredGameBoardScreen(game, app));
             }
         });
-        buttons.add(start).width(180f).height(56f);
+        buttons.add(start).width(180f).height(56f).row();
 
         TextButton details = new TextButton("DETAILS", skin, "purple");
         details.addListener(new ChangeListener() {
@@ -171,7 +179,7 @@ public final class ScoredGameMenuScreen implements Screen {
                 showDetailsWindow(fullStatus);
             }
         });
-        buttons.add(details).width(180f).height(56f);
+        buttons.add(details).width(180f).height(56f).row();
 
         TextButton forfeit = new TextButton("FORFEIT", skin, "purple");
         forfeit.addListener(new ChangeListener() {
@@ -190,7 +198,7 @@ public final class ScoredGameMenuScreen implements Screen {
         });
         buttons.add(forfeit).width(180f).height(56f);
 
-        content.add(buttons);
+        content.add(buttons).left();
         return content;
     }
 
@@ -207,50 +215,71 @@ public final class ScoredGameMenuScreen implements Screen {
         return hasMore ? firstLine + "  (see DETAILS)" : firstLine;
     }
 
-    /**
-     * Opens (or re-focuses) a modal window with the full status text. Built
-     * fresh each time so it always reflects the status captured when
-     * buildContent() last ran; closed via its own CLOSE button or by
-     * clicking outside, since the window is modal.
-     */
     private void showDetailsWindow(String fullStatus) {
         if (detailsWindow != null) {
             detailsWindow.remove();
             detailsWindow = null;
         }
 
-        Window window = new Window("DETAILS", skin);
-        window.setModal(true);
-        window.setMovable(false);
-        window.padTop(44f);
-
-        Label body = new Label(fullStatus == null || fullStatus.isBlank()
-                ? "No scored-game attempt yet today."
-                : fullStatus, skin);
-        body.setWrap(true);
-        body.setAlignment(Align.left);
-        window.add(body).width(480f).pad(10f).row();
-
-        TextButton close = new TextButton("CLOSE", skin, "purple");
-        close.addListener(new ChangeListener() {
+        Dialog dialog = new Dialog("DETAILS", skin) {
             @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                window.remove();
-                if (detailsWindow == window) {
-                    detailsWindow = null;
-                }
+            protected void result(Object object) {
+                detailsWindow = null;
             }
-        });
-        window.add(close).width(140f).height(48f).padTop(16f);
+        };
 
-        window.pack();
-        window.setPosition(
-                (VIRTUAL_WIDTH - window.getWidth()) / 2f,
-                (VIRTUAL_HEIGHT - window.getHeight()) / 2f
+        configureDetailsTitleBar(dialog);
+        buildDetailsContent(dialog, fullStatus);
+
+        dialog.show(stage);
+        dialog.pack();
+        dialog.setPosition(
+                Math.round((stage.getWidth() - dialog.getWidth()) / 2f),
+                Math.round((stage.getHeight() - dialog.getHeight()) / 2f)
         );
 
-        stage.addActor(window);
-        detailsWindow = window;
+        detailsWindow = dialog;
+    }
+
+    private void configureDetailsTitleBar(Dialog dialog) {
+        dialog.getTitleTable().pad(10f, 18f, 8f, 14f);
+        dialog.getTitleTable().add().expandX();
+
+        ImageButton closeButton = new ImageButton(skin, "generic_close_circle");
+        closeButton.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                dialog.hide();
+                detailsWindow = null;
+            }
+        });
+        dialog.getTitleTable().add(closeButton).size(46f, 42f).right();
+    }
+
+    private void buildDetailsContent(Dialog dialog, String fullStatus) {
+        Table panel = new Table();
+        panel.setBackground(skin.getDrawable("image_ui_dialog_asset_inner_bkgd_10"));
+
+        String text = fullStatus == null || fullStatus.isBlank()
+                ? "No scored-game attempt yet today."
+                : fullStatus;
+
+        Label body = new Label(text, skin, "medium_outline");
+        body.setWrap(true);
+        body.setAlignment(Align.left);
+
+        Table list = new Table();
+        list.top().left();
+        list.add(body).growX().width(480f).pad(6f, 8f, 6f, 8f);
+
+        ScrollPane scrollPane = new ScrollPane(list, skin);
+        scrollPane.setFadeScrollBars(false);
+        scrollPane.setScrollingDisabled(true, false);
+
+        panel.add(scrollPane).width(480f).height(280f).pad(12f);
+
+        dialog.getContentTable().pad(18f, 22f, 22f, 22f);
+        dialog.getContentTable().add(panel);
     }
 
     private void checkForMiowPointAward(Result<String> result) {
@@ -268,6 +297,27 @@ public final class ScoredGameMenuScreen implements Screen {
         ImageButton button = new ImageButton(style);
         button.getImage().setScaling(Scaling.fit);
         return button;
+    }
+
+    private void initializePam() {
+        try {
+            FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) {
+                assets = Gdx.files.local("pvz-asset-browser/pvz-assets");
+            }
+            if (!assets.exists()) {
+                pamRoot = null;
+                pamPlayer = null;
+                return;
+            }
+            pamRoot = assets;
+            pamTextures = new TextureBank(PamAssetQuality.bestResolution(assets), assets);
+            pamPlayer = new PamPlayer(pamTextures, assets);
+        } catch (RuntimeException exception) {
+            pamRoot = null;
+            pamPlayer = null;
+            Gdx.app.error("ScoredGameMenuScreen", "Could not initialize gameplay PAM assets", exception);
+        }
     }
 
     private Texture loadTexture(String path) {
@@ -306,5 +356,9 @@ public final class ScoredGameMenuScreen implements Screen {
             texture.dispose();
         }
         textures.clear();
+        if (pamTextures != null) {
+            pamTextures.dispose();
+            pamTextures = null;
+        }
     }
 }

@@ -2,12 +2,16 @@ package model.sim.board;
 
 import model.enums.PlantType;
 import model.sim.Damageable;
+import screen.gameplay.PlantRenderable;
+
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * A planted plant on the board. Carries its spec, position, current health, and
  * whether it is currently a support base or the plant stacked on one.
  */
-public class PlantInstance implements Damageable {
+public class PlantInstance implements PlantRenderable {
 
     public static final int ICE_HEALTH = 600;
 
@@ -22,6 +26,83 @@ public class PlantInstance implements Damageable {
     private boolean octopused;
     private boolean transformed;
     private long transformedBy = -1L;
+
+    // NEW — mirrors Plant's age/attack/damage tracking so screen code can
+    // reuse GameplayScreen's exact animation-timing logic.
+    private double ageSeconds;
+    private double lastAttackAt = Double.NEGATIVE_INFINITY;
+    private double lastDamagedAt = Double.NEGATIVE_INFINITY;
+    private final Map<String, Object> state = new HashMap<>();
+
+    // ... existing constructor/getters unchanged ...
+
+    /** Advanced once per tick by ScoredGameSession while this plant is alive and active. */
+    public void advanceAge(double deltaSeconds) {
+        if (deltaSeconds > 0 && isActive()) {
+            ageSeconds += deltaSeconds;
+        }
+    }
+
+    public double getAgeSeconds() {
+        return ageSeconds;
+    }
+
+    public void markAttacked() {
+        lastAttackAt = ageSeconds;
+    }
+
+    public boolean isAttackingWithin(double windowSeconds) {
+        return ageSeconds - lastAttackAt <= windowSeconds;
+    }
+
+    public void markDamaged() {
+        lastDamagedAt = ageSeconds;
+    }
+
+    public boolean isDamagedWithin(double windowSeconds) {
+        return ageSeconds - lastDamagedAt <= windowSeconds;
+    }
+
+    public void putState(String key, Object value) {
+        if (value == null) {
+            state.remove(key);
+        } else {
+            state.put(key, value);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public <T> T getState(String key, Class<T> type, T defaultValue) {
+        Object value = state.get(key);
+        return type.isInstance(value) ? (T) value : defaultValue;
+    }
+
+    public boolean getBooleanState(String key) {
+        return Boolean.TRUE.equals(state.get(key));
+    }
+
+    public int getMaxHp() {
+        return spec.getHp();
+    }
+
+    /**
+     * Scored Game has no Imitater override system (MiniGameBoardController
+     * plants a plain type). Aliased so screen code that calls
+     * getEffectiveType() (mirroring Plant/GameplayScreen) works unmodified;
+     * revisit if Imitater is ever added to the scored-game loadout.
+     */
+    public PlantType getEffectiveType() {
+        return getType();
+    }
+
+    @Override
+    public void takeDamage(int amount) {
+        if (amount <= 0 || isDead()) {
+            return;
+        }
+        hp = Math.max(0, hp - amount);
+        markDamaged(); // NEW
+    }
 
     public PlantInstance(PlantSpec spec, int tileX, int tileY) {
         this.spec = spec;
@@ -115,15 +196,6 @@ public class PlantInstance implements Damageable {
 
     public boolean isActive() {
         return !frozen && !octopused && !transformed && !isDead();
-    }
-
-    @Override
-    public void takeDamage(int amount) {
-        hp -= amount;
-
-        if (hp < 0) {
-            hp = 0;
-        }
     }
 
     @Override

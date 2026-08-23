@@ -3,7 +3,11 @@ package service;
 import model.Result;
 import model.Store;
 import model.enums.MenuName;
+import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
+import model.sim.MiniGameSimulation;
+import model.sim.board.PlantInstance;
+import model.sim.zombie.ZombieInstance;
 import model.user.User;
 import util.SeededRandomSource;
 
@@ -184,5 +188,49 @@ public final class ScoredGameService {
 
     private long seedForAttempt(LocalDate date) {
         return 31L * date.toEpochDay() + 0x5C0EEDL;
+    }
+
+    public Result<ScoredGameBoardSnapshot> boardSnapshot(User user) {
+        Result<ScoredGameBoardSnapshot> result = new Result<>();
+        ScoredGameSession session = ownedAny(user, result);
+        if (session == null) {
+            return result;
+        }
+
+        List<ScoredGameBoardSnapshot.PlacedPlant> plants = new ArrayList<>();
+        for (var damageable : session.getSimulation().getWorld().getPlants()) {
+            if (damageable instanceof PlantInstance plant && !plant.isDead()) {
+                plants.add(new ScoredGameBoardSnapshot.PlacedPlant(
+                        plant.getType(), plant.getTileY(), plant.getTileX()));
+            }
+        }
+
+        List<ScoredGameBoardSnapshot.PlacedZombie> zombies = new ArrayList<>();
+        for (ZombieInstance zombie : session.getSimulation().getWorld().getZombieInstances()) {
+            if (!zombie.isDead()) {
+                zombies.add(new ScoredGameBoardSnapshot.PlacedZombie(
+                        zombie.getId(), zombie.getType(), zombie.getRow(), zombie.getX()));
+            }
+        }
+
+        result.setStatus(true);
+        result.setData(new ScoredGameBoardSnapshot(
+                session.getState(),
+                session.getSimulation().getSunAmount(),
+                session.getSelection().getChosen(),
+                plants,
+                zombies));
+        return result;
+    }
+    // ScoredGameService.java — add alongside boardSnapshot(...)
+    public Result<MiniGameSimulation> boardSimulation(User user) {
+        Result<MiniGameSimulation> result = new Result<>();
+        ScoredGameSession session = ownedAny(user, result);
+        if (session == null) {
+            return result;
+        }
+        result.setStatus(true);
+        result.setData(session.getSimulation());
+        return result;
     }
 }

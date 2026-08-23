@@ -40,7 +40,7 @@ public final class PamZombieActor extends Actor {
 
     private final PamPlayer pamPlayer;
 
-    private Zombie zombie;
+    private ZombieRenderable zombie;
     private ZombieAnimationInfo animationInfo;
 
     private String previewPamPath;
@@ -74,7 +74,7 @@ public final class PamZombieActor extends Actor {
 
     public PamZombieActor(
             PamPlayer pamPlayer,
-            Zombie zombie,
+            ZombieRenderable zombie,   // was: Zombie zombie
             ZombieAnimationInfo animationInfo
     ) {
         this.pamPlayer = pamPlayer;
@@ -1682,7 +1682,7 @@ public final class PamZombieActor extends Actor {
         this.yOffset = yOffset;
     }
 
-    public Zombie getZombie() {
+    public ZombieRenderable getZombie() {   // was: Zombie getZombie()
         return zombie;
     }
 
