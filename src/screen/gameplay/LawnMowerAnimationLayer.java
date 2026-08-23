@@ -5,23 +5,14 @@ import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import model.GameEngine;
 import model.config.GameWorld;
 import pvz.libpvz.pam.PamPlayer;
 
-/**
- * Visual-only continuous lawn-mower sweep.
- *
- * <p>The Phase-1 model intentionally resolves a mower hit immediately. This layer
- * watches the existing used/not-used flag and mirrors that transition with the
- * supplied chapter mower PAM moving across all nine cells. It therefore adds the
- * Phase-2 beauty animation without changing combat semantics.</p>
- */
 public final class LawnMowerAnimationLayer extends Group {
     private static final float RUN_SECONDS = 4.60f;
     private static final float ACTIVATION_SECONDS = 0.28f;
 
-    private final BattlefieldTheme theme;
+    private final BoardCalibration theme;          // was: BattlefieldTheme
     private final BattlefieldLayout layout;
     private final PamPlayer pamPlayer;
     private final FileHandle pamRoot;
@@ -29,7 +20,7 @@ public final class LawnMowerAnimationLayer extends Group {
     private boolean primed;
 
     public LawnMowerAnimationLayer(
-            BattlefieldTheme theme,
+            BoardCalibration theme,                 // was: BattlefieldTheme
             BattlefieldLayout layout,
             PamPlayer pamPlayer,
             FileHandle pamRoot
@@ -42,26 +33,23 @@ public final class LawnMowerAnimationLayer extends Group {
         setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
     }
 
-    /** Prevents a loaded/resumed game from replaying mowers that were already spent. */
-    public void prime(GameEngine engine, boolean preview) {
+    public void prime(MowerState state, boolean preview) {     // was: GameEngine engine
         for (int row = 0; row < previousUsed.length; row++) {
-            previousUsed[row] = !preview && engine != null && engine.isLawnMowerUsed(row);
+            previousUsed[row] = !preview && state != null && state.isLawnMowerUsed(row);
         }
         primed = true;
     }
 
-    /** Starts an animation exactly when a row changes from mower-ready to mower-used. */
-    public void sync(GameEngine engine, boolean preview) {
+    public void sync(MowerState state, boolean preview) {      // was: GameEngine engine
         if (!primed) {
-            prime(engine, preview);
+            prime(state, preview);
             return;
         }
-        if (preview || engine == null) {
+        if (preview || state == null) {
             return;
         }
-
         for (int row = 0; row < previousUsed.length; row++) {
-            boolean used = engine.isLawnMowerUsed(row);
+            boolean used = state.isLawnMowerUsed(row);
             if (used && !previousUsed[row]) {
                 launch(row);
             }
@@ -83,19 +71,13 @@ public final class LawnMowerAnimationLayer extends Group {
         mower.setBounds(start.x, start.y, start.width, start.height);
         addActor(mower);
 
-        // Switch to the mower's attack loop after its short activation clip.
         mower.addAction(Actions.sequence(
                 Actions.delay(ACTIVATION_SECONDS),
                 Actions.run(() -> mower.setClip("attack"))
         ));
 
-        // Travel from the mower slot through the full 9-column board and just
-        // off the right edge, then remove the visual. Stage delta=0 while paused,
-        // so the sweep freezes correctly with the rest of gameplay.
         float finishX = board.x + board.width + start.width * 0.45f;
         mower.addAction(Actions.sequence(
-                // Let the activation clip read before the mower starts crossing
-                // the lawn, then keep a clearly visible constant-speed sweep.
                 Actions.delay(ACTIVATION_SECONDS * 0.75f),
                 Actions.moveTo(finishX, start.y, RUN_SECONDS, Interpolation.linear),
                 Actions.fadeOut(0.16f),
@@ -114,11 +96,15 @@ public final class LawnMowerAnimationLayer extends Group {
 
     private float adjustedScale() {
         float scale = theme.mowerScale();
-        if (theme.world() == GameWorld.FROSTBITE_CAVES) {
-            return scale * 1.24f;
-        }
-        if (theme.world() == GameWorld.BIG_WAVE_BEACH) {
-            return scale * 1.18f;
+        // The chapter-specific bump only applies to Adventure's per-world calibration;
+        // Scored Game's fixed beach mower already has its own tuned mowerScale.
+        if (theme instanceof BattlefieldTheme battlefieldTheme) {
+            if (battlefieldTheme.world() == GameWorld.FROSTBITE_CAVES) {
+                return scale * 1.24f;
+            }
+            if (battlefieldTheme.world() == GameWorld.BIG_WAVE_BEACH) {
+                return scale * 1.18f;
+            }
         }
         return scale;
     }

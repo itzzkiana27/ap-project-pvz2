@@ -8,7 +8,7 @@ import java.util.List;
  * رو بدونِ تغییرِ اساسی به GameEngine وصل می‌کنه.
  * getWorld() مستقیم خودِ GameEngine رو برمی‌گردونه.
  */
-public class Simulation {
+public class Simulation  {
 
     private final GameEngine engine;
 

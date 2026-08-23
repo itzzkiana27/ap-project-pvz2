@@ -10,6 +10,7 @@ import model.sim.zombie.ZombieDeath;
 import model.sim.zombie.ZombieInstance;
 import model.sim.adventure.AdventureRuntimeState;
 import model.sim.adventure.GraveReward;
+import screen.gameplay.MowerState;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -25,7 +26,7 @@ import java.util.Map;
  * supplying other dimensions is available yet, so this default is a placeholder;
  * a level can override it once level configs exist.</p>
  */
-public class SimulationWorld {
+public class SimulationWorld implements MowerState {
 
     public static final int DEFAULT_ROWS = 5;
     public static final int DEFAULT_COLUMNS = 9;

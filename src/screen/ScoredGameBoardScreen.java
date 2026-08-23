@@ -101,6 +101,10 @@ public final class ScoredGameBoardScreen implements Screen {
     private final Map<String, Float> cactusUpPoseRemaining = new LinkedHashMap<>();
     private final Map<String, Double> bowlingBulbLastAttackSeen = new LinkedHashMap<>();
     private final Map<String, Double> bowlingBulbReloadStartedAt = new LinkedHashMap<>();
+    private LawnMowerAnimationLayer lawnMowerAnimationLayer;
+    private MowerIdleLayer mowerIdleLayer;
+    private Texture whiteTexture;
+
 
     private PamEnvironmentActor dragGhost;
     private boolean draggingPlant;
@@ -125,10 +129,29 @@ public final class ScoredGameBoardScreen implements Screen {
         layout = new BattlefieldLayout(ScoredGameBoardTheme.INSTANCE, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
 
         stage.addActor(buildBackground());
+        whiteTexture = makeWhiteTexture();
 
         entityLayer = new Group();
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(entityLayer);
+
+        // Fetch the simulation once up front so both mower layers can prime/sync
+        // against the same starting state.
+        MiniGameSimulation initialSimulation = currentSimulation();
+
+        // Idle mowers sit behind/under the sweep layer; either add-order works
+        // since a row is only ever "idle" or "sweeping", never both.
+        mowerIdleLayer = new MowerIdleLayer(
+                ScoredGameBoardTheme.INSTANCE, layout, pamPlayer, pamRoot, whiteTexture);
+        stage.addActor(mowerIdleLayer);
+        mowerIdleLayer.sync(
+                initialSimulation == null ? null : initialSimulation.getWorld(), false);
+
+        lawnMowerAnimationLayer = new LawnMowerAnimationLayer(
+                ScoredGameBoardTheme.INSTANCE, layout, pamPlayer, pamRoot);
+        lawnMowerAnimationLayer.prime(
+                initialSimulation == null ? null : initialSimulation.getWorld(), false);
+        stage.addActor(lawnMowerAnimationLayer);
 
         pickupLayer = new Group();
         pickupLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -150,6 +173,17 @@ public final class ScoredGameBoardScreen implements Screen {
         }
 
         Gdx.input.setInputProcessor(stage);
+    }
+
+    // small helper, same as GameplayScreen's:
+    private Texture makeWhiteTexture() {
+        com.badlogic.gdx.graphics.Pixmap pixel =
+                new com.badlogic.gdx.graphics.Pixmap(1, 1, com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888);
+        pixel.setColor(com.badlogic.gdx.graphics.Color.WHITE);
+        pixel.fill();
+        Texture texture = new Texture(pixel);
+        pixel.dispose();
+        return texture;
     }
 
     private Image buildBackground() {
@@ -350,6 +384,10 @@ public final class ScoredGameBoardScreen implements Screen {
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
+
         advanceSimulation(delta);
 
         ScoredGameBoardSnapshot snapshot = currentSnapshot();
@@ -364,6 +402,13 @@ public final class ScoredGameBoardScreen implements Screen {
             if (zombieActorManager != null) {
                 zombieActorManager.sync(simulation == null
                         ? List.of() : simulation.getWorld().getZombieInstances());
+            }
+
+            if (lawnMowerAnimationLayer != null) {
+                lawnMowerAnimationLayer.sync(simulation == null ? null : simulation.getWorld(), false);
+            }
+            if (mowerIdleLayer != null) {
+                mowerIdleLayer.sync(simulation == null ? null : simulation.getWorld(), false);
             }
 
             sunLabel.setText(String.valueOf(snapshot.sun()));
@@ -890,6 +935,11 @@ public final class ScoredGameBoardScreen implements Screen {
         if (pamTextures != null) {
             pamTextures.dispose();
             pamTextures = null;
+        }
+        // in dispose(), alongside the other texture cleanup:
+        if (whiteTexture != null) {
+            whiteTexture.dispose();
+            whiteTexture = null;
         }
     }
 }

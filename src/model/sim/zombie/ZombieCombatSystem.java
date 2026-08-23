@@ -64,6 +64,7 @@ public class ZombieCombatSystem implements SimulationSystem {
             return;
         }
 
+        zombie.putState("EATING", false);
         zombie.setState(ZombieInstance.State.MOVING);
         double perTick = zombie.effectiveSpeed() / TickContext.TICKS_PER_SECOND;
         zombie.setX(zombie.getX() + zombie.getDirection() * perTick);
@@ -135,6 +136,7 @@ public class ZombieCombatSystem implements SimulationSystem {
             TickContext context
     ) {
         zombie.setState(ZombieInstance.State.EATING);
+        zombie.putState("EATING", true);
         ZombieType type = zombie.getType();
         if (type == ZombieType.WIZARD) {
             plant.transform(zombie.getId());

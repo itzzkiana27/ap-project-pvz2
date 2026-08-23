@@ -25,6 +25,7 @@ import model.sim.adventure.AdventureRuntimeState;
 import model.sim.sun.SunDropSchedule;
 import model.sim.sun.SunType;
 import model.sim.wave.WaveSystem;
+import screen.gameplay.MowerState;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -39,7 +40,7 @@ import java.util.Set;
 import java.util.function.ToDoubleFunction;
 
 @SuppressWarnings("PMD.ExcessiveClassLength")
-public class GameEngine {
+public class GameEngine implements MowerState {
     private final PlantRegistry plantRegistry;
     private final PlantFactory plantFactory;
     private final ZombieFactory zombieFactory;

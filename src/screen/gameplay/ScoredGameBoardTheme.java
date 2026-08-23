@@ -12,7 +12,7 @@ package screen.gameplay;
 public final class ScoredGameBoardTheme implements BoardCalibration{
 
     public static final ScoredGameBoardTheme INSTANCE = new ScoredGameBoardTheme(
-            "ui/gameplay/backgrounds/scoredgameMap.png",
+            "ui/gameplay/backgrounds/big_wave_beach.png",
             1365f, 768f,
             259f, 205f, 991f, 682f,
             "768/FULL/MOWERS/MOWER_BEACH/MOWER_BEACH.PAM",
