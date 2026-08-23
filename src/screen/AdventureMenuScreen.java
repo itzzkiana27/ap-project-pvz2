@@ -27,6 +27,7 @@ import controller.App;
 import controller.GameMenuController;
 import controller.MenuController;
 import controller.PlantSelectionController;
+import controller.ScoredGameController;
 import model.Result;
 import model.Store;
 import model.config.AdventureCatalog;
@@ -49,9 +50,9 @@ import java.util.Map;
  * <p>The chapter page deliberately behaves like the PVZ2 world selector rather
  * than a generic settings grid: one world is the focus of a carousel while the
  * neighbouring worlds remain visible.  The persistent HUD exposes the
- * Adventure shortcuts (settings, collection, greenhouse, missions and shop)
- * with PVZ assets, and the wallet stays visible as required by the phase-2
- * specification.</p>
+ * Adventure shortcuts (settings, collection, greenhouse, missions, scored
+ * game and shop) with PVZ assets, and the wallet stays visible as required by
+ * the phase-2 specification.</p>
  */
 public final class AdventureMenuScreen implements Screen {
 
@@ -66,6 +67,7 @@ public final class AdventureMenuScreen implements Screen {
     private final GameMenuController gameController;
     private final MenuController menuController;
     private final PlantSelectionController plantSelectionController;
+    private final ScoredGameController scoredGameController;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
 
     private Texture pathTexture;
@@ -81,6 +83,7 @@ public final class AdventureMenuScreen implements Screen {
         this.gameController = app.getGameController();
         this.menuController = app.getMenuController();
         this.plantSelectionController = app.getPlantSelectionController();
+        this.scoredGameController = app.getScoredGameController();
     }
 
     @Override
@@ -178,6 +181,25 @@ public final class AdventureMenuScreen implements Screen {
             }
         });
         left.add(hudIcon(missions, "MISSIONS", 58f, 55f));
+
+        // Scored Game only ships a single icon asset (no separate hover state
+        // yet), so the same texture is used for both the up and over frames.
+        ImageButton scoredGame = imageButton(
+                ADVENTURE_ASSET_ROOT + "scoredgameIcon.png",
+                ADVENTURE_ASSET_ROOT + "scoredgameIcon.png"
+        );
+        scoredGame.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                Result<String> result = scoredGameController.open();
+                if (result.getStatus()) {
+                    game.goToScreenForCurrentMenu();
+                } else {
+                    toast.showError(result.getMessage());
+                }
+            }
+        });
+        left.add(hudIcon(scoredGame, "SCORED GAME", 58f, 55f));
 
         hud.add(left).left().top();
 

@@ -57,7 +57,10 @@ public final class ScoredGameService {
                 combined.addAll(advanced.getData());
             }
             nuked.setData(combined);
-            settleIfTerminal(user, session);
+            if (settleIfTerminal(user, session)) {
+                nuked.appendToMessage(
+                        ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+            }
         }
         return nuked;
     }
@@ -85,7 +88,10 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<List<String>> advanced = session.advance(ticks);
-        if (advanced.getStatus()) settleIfTerminal(user, session);
+        if (advanced.getStatus() && settleIfTerminal(user, session)) {
+            advanced.appendToMessage(
+                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+        }
         return advanced;
     }
 
@@ -94,7 +100,10 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<String> planted = session.plant(type, x, y);
-        if (planted.getStatus()) settleIfTerminal(user, session);
+        if (planted.getStatus() && settleIfTerminal(user, session)) {
+            planted.appendToMessage(
+                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+        }
         return planted;
     }
 
@@ -120,7 +129,10 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<String> forfeited = session.forfeit();
-        settleIfTerminal(user, session);
+        if (settleIfTerminal(user, session)) {
+            forfeited.appendToMessage(
+                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+        }
         return forfeited;
     }
 
@@ -159,9 +171,15 @@ public final class ScoredGameService {
         return true;
     }
 
-    private void settleIfTerminal(User user, ScoredGameSession session) {
-        if (!session.isTerminal() || !session.markSettled()) return;
-        recordHighestScore(user, session.getScore().total());
+    /**
+     * Settles a terminal session and reports whether that settlement set a
+     * new MiowPoint record, so callers can surface an award notification.
+     */
+    private boolean settleIfTerminal(User user, ScoredGameSession session) {
+        if (!session.isTerminal() || !session.markSettled()) {
+            return false;
+        }
+        return recordHighestScore(user, session.getScore().total());
     }
 
     private long seedForAttempt(LocalDate date) {
