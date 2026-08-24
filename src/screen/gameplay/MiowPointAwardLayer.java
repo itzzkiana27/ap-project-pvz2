@@ -1,5 +1,6 @@
 package screen.gameplay;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
@@ -11,29 +12,15 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
 import pvz.libpvz.pam.PamPlayer;
-
-/**
- * Left-side MiowPoint award widget for the Scored Game screen.
- *
- * <p>Plays PRIZE_EGG_MEGAPINATA through enter -&gt; idle, then waits for a
- * tap. Tapping plays hit3 and then reveals the MiowPoints just earned.</p>
- *
- * <p>Timing between clips (enter -&gt; idle, hit3 -&gt; points) is done with
- * fixed delays rather than an animation-finished callback, since none of the
- * existing PAM usages in this codebase ({@code BattlefieldAnnouncementLayer},
- * {@code BattlefieldFrostbiteStateLayer}) expose one. {@link #ENTER_SECONDS}
- * and {@link #HIT_SECONDS} should be tuned to the actual clip lengths.</p>
- *
- * <p>If {@code pamPlayer}/{@code pamRoot} are null or the asset can't be
- * found, this widget silently shows nothing (no crash) — wire in the
- * project's real {@code PamPlayer} instance and pam asset root to enable it.</p>
- */
 public final class MiowPointAwardLayer extends Group {
 
     private static final String PAM_PATH =
             "768/FULL/UI/LEVELOFTHEDAY/PRIZE_EGG_MEGAPINATA/PRIZE_EGG_MEGAPINATA.PAM";
+
     private static final float ENTER_SECONDS = 1.0f;
+    private static final float IDLE_SECONDS = 1.0f;
     private static final float HIT_SECONDS = 0.6f;
+
     private static final float ACTOR_SIZE = 200f;
     private static final float SCALE = 0.62f;
     private static final float POINTS_VISIBLE_SECONDS = 2.6f;
@@ -42,72 +29,92 @@ public final class MiowPointAwardLayer extends Group {
     private final FileHandle pamRoot;
     private final Skin skin;
 
-    private State state = State.HIDDEN;
     private int pendingAmount;
 
-    private enum State { HIDDEN, ENTERING, IDLE, HIT, SHOWING_POINTS }
+    private enum State {
+        HIDDEN,
+        ENTERING,
+        IDLE,
+        HIT,
+        SHOWING_POINTS
+    }
 
-    public MiowPointAwardLayer(PamPlayer pamPlayer, FileHandle pamRoot, Skin skin) {
+    private State state = State.HIDDEN;
+
+    public MiowPointAwardLayer(
+            PamPlayer pamPlayer,
+            FileHandle pamRoot,
+            Skin skin
+    ) {
         this.pamPlayer = pamPlayer;
         this.pamRoot = pamRoot;
         this.skin = skin;
+
         setSize(ACTOR_SIZE, ACTOR_SIZE + 60f);
-        setTouchable(Touchable.childrenOnly);
+        setTouchable(Touchable.disabled);
         setVisible(false);
     }
 
-    /** Call whenever the scored-game service reports a new MiowPoint record. */
+    /**
+     * Plays:
+     *
+     * enter -> idle -> hit3 -> MiowPoints
+     */
     public void award(int amount) {
         pendingAmount = amount;
+
         clearChildren();
+        clearActions();
+
         setVisible(true);
         state = State.ENTERING;
 
         Actor enter = spawnClip("enter");
+
         if (enter != null) {
             addActor(enter);
         }
 
-        clearActions();
         addAction(Actions.sequence(
                 Actions.delay(ENTER_SECONDS),
-                Actions.run(this::enterIdle)
+                Actions.run(this::playIdle)
         ));
     }
 
-    private void enterIdle() {
+    private void playIdle() {
         if (state != State.ENTERING) {
             return;
         }
+
         clearChildren();
         state = State.IDLE;
 
         Actor idle = spawnClip("idle");
+
         if (idle != null) {
-            idle.setTouchable(Touchable.enabled);
-            idle.addListener(new ClickListener() {
-                @Override
-                public void clicked(InputEvent event, float x, float y) {
-                    onTapped();
-                }
-            });
             addActor(idle);
         }
+
+        addAction(Actions.sequence(
+                Actions.delay(IDLE_SECONDS),
+                Actions.run(this::playHit)
+        ));
     }
 
-    private void onTapped() {
+    private void playHit() {
         if (state != State.IDLE) {
             return;
         }
-        state = State.HIT;
+
         clearChildren();
+        state = State.HIT;
 
         Actor hit = spawnClip("hit3");
+
         if (hit != null) {
             addActor(hit);
         }
 
-        clearActions();
         addAction(Actions.sequence(
                 Actions.delay(HIT_SECONDS),
                 Actions.run(this::revealPoints)
@@ -115,43 +122,106 @@ public final class MiowPointAwardLayer extends Group {
     }
 
     private void revealPoints() {
+        if (state != State.HIT) {
+            return;
+        }
+
         state = State.SHOWING_POINTS;
 
-        Label pointsLabel = new Label("+" + pendingAmount + " MIOWPOINTS!", skin, "medium_outline");
+        Label pointsLabel = new Label(
+                "+" + pendingAmount + " MIOWPOINTS!",
+                skin,
+                "medium_outline"
+        );
+
         pointsLabel.setAlignment(Align.center);
         pointsLabel.setColor(1f, 0.87f, 0.22f, 1f);
-        pointsLabel.setBounds(-60f, ACTOR_SIZE + 4f, ACTOR_SIZE + 120f, 44f);
-        pointsLabel.setOrigin((ACTOR_SIZE + 120f) * 0.5f, 22f);
+
+        pointsLabel.setBounds(
+                -60f,
+                ACTOR_SIZE + 4f,
+                ACTOR_SIZE + 120f,
+                44f
+        );
+
+        pointsLabel.setOrigin(
+                (ACTOR_SIZE + 120f) * 0.5f,
+                22f
+        );
+
         pointsLabel.getColor().a = 0f;
         pointsLabel.setScale(0.7f);
-        pointsLabel.addAction(Actions.sequence(
-                Actions.parallel(Actions.fadeIn(0.2f), Actions.scaleTo(1f, 1f, 0.24f)),
-                Actions.delay(POINTS_VISIBLE_SECONDS),
-                Actions.fadeOut(0.3f),
-                Actions.run(this::dismiss)
-        ));
+
+        pointsLabel.addAction(
+                Actions.sequence(
+                        Actions.parallel(
+                                Actions.fadeIn(0.2f),
+                                Actions.scaleTo(1f, 1f, 0.24f)
+                        ),
+                        Actions.delay(POINTS_VISIBLE_SECONDS),
+                        Actions.fadeOut(0.3f),
+                        Actions.run(this::dismiss)
+                )
+        );
+
         addActor(pointsLabel);
     }
 
     private void dismiss() {
         clearChildren();
         clearActions();
+
         state = State.HIDDEN;
         setVisible(false);
     }
 
     private Actor spawnClip(String clip) {
         if (pamPlayer == null || pamRoot == null) {
+            Gdx.app.log(
+                    "MIOW",
+                    "pamPlayer or pamRoot is null"
+            );
             return null;
         }
+
         FileHandle direct = pamRoot.child(PAM_PATH);
-        FileHandle images = pamRoot.child("IMAGES").child(PAM_PATH);
+        FileHandle images = pamRoot
+                .child("IMAGES")
+                .child(PAM_PATH);
+
+        Gdx.app.log(
+                "MIOW",
+                "PAM = " + PAM_PATH
+                        + " | clip = " + clip
+                        + " | directExists = " + direct.exists()
+                        + " | imagesExists = " + images.exists()
+        );
+
         if (!direct.exists() && !images.exists()) {
+            Gdx.app.error(
+                    "MIOW",
+                    "PAM NOT FOUND: " + PAM_PATH
+            );
             return null;
         }
+
         PamEnvironmentActor actor =
-                new PamEnvironmentActor(pamPlayer, PAM_PATH, clip, SCALE, 0f, 0f);
-        actor.setBounds(0f, 0f, ACTOR_SIZE, ACTOR_SIZE);
+                new PamEnvironmentActor(
+                        pamPlayer,
+                        PAM_PATH,
+                        clip,
+                        SCALE,
+                        0f,
+                        0f
+                );
+
+        actor.setBounds(
+                0f,
+                0f,
+                ACTOR_SIZE,
+                ACTOR_SIZE
+        );
+
         return actor;
     }
 }

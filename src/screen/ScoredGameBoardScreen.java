@@ -144,48 +144,89 @@ public final class ScoredGameBoardScreen implements Screen {
         toast = new ToastManager(stage, skin);
         initializePam();
 
-        layout = new BattlefieldLayout(ScoredGameBoardTheme.INSTANCE, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+        layout = new BattlefieldLayout(
+                ScoredGameBoardTheme.INSTANCE,
+                VIRTUAL_WIDTH,
+                VIRTUAL_HEIGHT
+        );
 
         stage.addActor(buildBackground());
+
         whiteTexture = makeWhiteTexture();
+
+        MiniGameSimulation initialSimulation = currentSimulation();
+
+        /* ---------- ENTITY LAYER ---------- */
+
         entityLayer = new Group();
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(entityLayer);
 
-        MiniGameSimulation initialSimulation = currentSimulation();
+        /* ---------- MOWERS ---------- */
 
         mowerIdleLayer = new MowerIdleLayer(
-                ScoredGameBoardTheme.INSTANCE, layout, pamPlayer, pamRoot, whiteTexture);
-        stage.addActor(mowerIdleLayer);
+                ScoredGameBoardTheme.INSTANCE,
+                layout,
+                pamPlayer,
+                pamRoot,
+                whiteTexture
+        );
+
         mowerIdleLayer.sync(
-                initialSimulation == null ? null : initialSimulation.getWorld(), false);
+                initialSimulation == null ? null : initialSimulation.getWorld(),
+                false
+        );
+
+        stage.addActor(mowerIdleLayer);
 
         lawnMowerAnimationLayer = new LawnMowerAnimationLayer(
-                ScoredGameBoardTheme.INSTANCE, layout, pamPlayer, pamRoot);
+                ScoredGameBoardTheme.INSTANCE,
+                layout,
+                pamPlayer,
+                pamRoot
+        );
+
         lawnMowerAnimationLayer.prime(
-                initialSimulation == null ? null : initialSimulation.getWorld(), false);
+                initialSimulation == null ? null : initialSimulation.getWorld(),
+                false
+        );
+
         stage.addActor(lawnMowerAnimationLayer);
+
+        /* ---------- PICKUPS ---------- */
 
         pickupLayer = new Group();
         pickupLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(pickupLayer);
 
+        /* ---------- ZOMBIES ---------- */
+
         zombieActorManager = pamPlayer != null
-                ? new ScoredGameZombieActorManager(entityLayer, layout, pamPlayer)
+                ? new ScoredGameZombieActorManager(
+                entityLayer,
+                layout,
+                pamPlayer
+        )
                 : null;
+
+        /* ---------- INTERACTION ---------- */
 
         interactionLayer = buildInteractionLayer();
         stage.addActor(interactionLayer);
 
+        /* ---------- HUD ---------- */
+
         hudLayer = buildHud();
         stage.addActor(hudLayer);
+
+        /* ---------- SEED BANK ---------- */
 
         seedBank = buildSeedBank();
         if (seedBank != null) {
             stage.addActor(seedBank.actor());
         }
 
-        // Shared Phase-2 pause/outcome flow instead of the ad-hoc overlay.
+        /* ---------- PAUSE ---------- */
         pauseOutcomeLayer = new BattlefieldPauseOutcomeLayer(
                 whiteTexture,
                 loadTexture(HUD_ROOT + "pause_board_reference.png"),
@@ -207,10 +248,21 @@ public final class ScoredGameBoardScreen implements Screen {
                 this::saveAndExitScoredGame,
                 this::leaveScoredGame
         );
+
         stage.addActor(pauseOutcomeLayer.root());
 
-        miowLayer = new MiowPointAwardLayer(pamPlayer, pamRoot, skin);
-        miowLayer.setPosition(36f, 210f);
+        /* ---------- MIOW ---------- */
+
+        miowLayer = new MiowPointAwardLayer(
+                pamPlayer,
+                pamRoot,
+                skin
+        );
+
+        miowLayer.setPosition(
+                VIRTUAL_WIDTH - 260f,
+                180f
+        );
         stage.addActor(miowLayer);
 
         Gdx.input.setInputProcessor(stage);
@@ -228,7 +280,16 @@ public final class ScoredGameBoardScreen implements Screen {
     }
 
     private void checkForMiowPointAward(String message) {
+        Gdx.app.log("MIOW", "MESSAGE = " + message);
+
         Integer amount = ScoredGameAward.parseAwardedAmount(message);
+
+        Gdx.app.log(
+                "MIOW",
+                "PARSED AMOUNT = " + amount
+                        + " layer=" + (miowLayer != null)
+        );
+
         if (amount != null && miowLayer != null) {
             miowLayer.award(amount);
         }
@@ -518,6 +579,10 @@ public final class ScoredGameBoardScreen implements Screen {
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
+
         if (!paused && Gdx.input.isKeyJustPressed(Input.Keys.C)) {
             enablePlantTestingCheats();
         }
@@ -529,6 +594,7 @@ public final class ScoredGameBoardScreen implements Screen {
         ScoredGameBoardSnapshot snapshot = currentSnapshot();
         MiniGameSimulation simulation = currentSimulation();
         List<PlantInstance> plants = livePlants(simulation);
+
 
         if (snapshot != null) {
             syncMissingPlantActors(plants);
@@ -547,6 +613,7 @@ public final class ScoredGameBoardScreen implements Screen {
             if (mowerIdleLayer != null) {
                 mowerIdleLayer.sync(simulation == null ? null : simulation.getWorld(), false);
             }
+
 
             maintainPlantTestingCheats(snapshot);
 
@@ -600,14 +667,24 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private void syncMissingPlantActors(List<PlantInstance> plants) {
         if (pamPlayer == null) {
+            Gdx.app.log("SCORED_PLANTS", "pamPlayer == null");
             return;
         }
+
+
         for (PlantInstance plant : plants) {
             String key = plant.getTileY() + "," + plant.getTileX();
+
+
             if (placedPlantActors.containsKey(key)) {
                 continue;
             }
-            spawnPlantedIdleActor(plant.getEffectiveType(), plant.getTileY(), plant.getTileX());
+
+            spawnPlantedIdleActor(
+                    plant.getEffectiveType(),
+                    plant.getTileY(),
+                    plant.getTileX()
+            );
         }
     }
 
@@ -639,25 +716,58 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private void spawnPlantedIdleActor(PlantType type, int row, int column) {
         if (pamPlayer == null) {
+            Gdx.app.log("SCORED_PLANTS", "Cannot spawn " + type + ": pamPlayer null");
             return;
         }
+
+        String pamPath =
+                PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
+
+        Gdx.app.log(
+                "SCORED_PLANTS",
+                "SPAWN " + type
+                        + " pam=" + pamPath
+                        + " root=" + pamRoot
+        );
+
         removePlantedActor(row, column);
+
         Rectangle cell = layout.cellBounds(row, column);
-        String initialClip = MINE_TYPES.contains(type) ? "plant"
-                : MINT_TYPES.contains(type) ? "intro"
+
+        String initialClip = MINE_TYPES.contains(type)
+                ? "plant"
+                : MINT_TYPES.contains(type)
+                  ? "intro"
                   : "idle";
+
         PamEnvironmentActor idle = new PamEnvironmentActor(
                 pamPlayer,
-                PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot),
-                initialClip, PLANT_PAM_SCALE, 0f, 0f);
+                pamPath,
+                initialClip,
+                PLANT_PAM_SCALE,
+                0f,
+                0f
+        );
+
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
         }
+
         float[] idleBounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
-        idle.setBounds(idleBounds[0], idleBounds[1], idleBounds[2], idleBounds[3]);
+
+        idle.setBounds(
+                idleBounds[0],
+                idleBounds[1],
+                idleBounds[2],
+                idleBounds[3]
+        );
+
         entityLayer.addActor(idle);
+
         String key = row + "," + column;
+
         placedPlantActors.put(key, idle);
         placedPlantTypes.put(key, type);
     }
