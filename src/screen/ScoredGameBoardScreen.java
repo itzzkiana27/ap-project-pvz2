@@ -1,9 +1,11 @@
 package screen;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
@@ -20,17 +22,21 @@ import controller.App;
 import controller.MenuController;
 import controller.ScoredGameController;
 import model.Result;
+import model.Store;
 import model.enums.PlantType;
+import model.inGame.GameOutcome;
 import model.inGame.plant.PlantDefinition;
 import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
 import model.sim.MiniGameSimulation;
 import model.sim.board.PlantInstance;
 import model.sim.zombie.ZombieInstance;
+import model.user.User;
 import pvz.libpvz.pam.PamPlayer;
 import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.gameplay.*;
+import service.ScoredGameAward;
 
 import java.util.*;
 import java.util.List;
@@ -111,6 +117,17 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private float tickAccumulator;
     private static final int TICKS_PER_SECOND = 10;
+    private boolean plantTestingCheatsEnabled;
+    private boolean paused;
+    private Group pauseOverlay;
+    private Texture darkTintTexture;
+
+    private static final int SCORED_TEST_CHEAT_SUN_TOPUP = 999_999;
+    private static final int SCORED_TEST_CHEAT_SUN_THRESHOLD = 500;
+    private BattlefieldPauseOutcomeLayer pauseOutcomeLayer;
+    private MiowPointAwardLayer miowLayer;
+    private boolean outcomeShown;
+    Image sunNumberBack = new Image(loadTexture(HUD_ROOT + "sun.png"));
 
     public ScoredGameBoardScreen(PvzGame game, App app) {
         this.game = game;
@@ -123,6 +140,7 @@ public final class ScoredGameBoardScreen implements Screen {
     public void show() {
         stage = new Stage(new FitViewport(VIRTUAL_WIDTH, VIRTUAL_HEIGHT));
         skin = PvzSkin.get();
+        PvzSkinExtras.ensureDialogStyle(skin);
         toast = new ToastManager(stage, skin);
         initializePam();
 
@@ -130,17 +148,12 @@ public final class ScoredGameBoardScreen implements Screen {
 
         stage.addActor(buildBackground());
         whiteTexture = makeWhiteTexture();
-
         entityLayer = new Group();
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(entityLayer);
 
-        // Fetch the simulation once up front so both mower layers can prime/sync
-        // against the same starting state.
         MiniGameSimulation initialSimulation = currentSimulation();
 
-        // Idle mowers sit behind/under the sweep layer; either add-order works
-        // since a row is only ever "idle" or "sweeping", never both.
         mowerIdleLayer = new MowerIdleLayer(
                 ScoredGameBoardTheme.INSTANCE, layout, pamPlayer, pamRoot, whiteTexture);
         stage.addActor(mowerIdleLayer);
@@ -172,7 +185,53 @@ public final class ScoredGameBoardScreen implements Screen {
             stage.addActor(seedBank.actor());
         }
 
+        // Shared Phase-2 pause/outcome flow instead of the ad-hoc overlay.
+        pauseOutcomeLayer = new BattlefieldPauseOutcomeLayer(
+                whiteTexture,
+                loadTexture(HUD_ROOT + "pause_board_reference.png"),
+                loadTexture(HUD_ROOT + "result_win.png"),
+                loadTexture(HUD_ROOT + "progress_head.png"),
+                loadTexture(HUD_ROOT + "objective_bullet.png"),
+                loadTexture(HUD_ROOT + "button_brown.png"),
+                loadTexture(HUD_ROOT + "button_brown_down.png"),
+                loadTexture(HUD_ROOT + "button_purple_ref.png"),
+                loadTexture(HUD_ROOT + "button_purple_ref_down.png"),
+                loadTexture(HUD_ROOT + "audio_slider_track.png"),
+                loadTexture(HUD_ROOT + "audio_slider_fill.png"),
+                loadTexture(HUD_ROOT + "audio_slider_knob.png"),
+                skin,
+                false, // scored game is never a preview
+                scoredMissionInfo(),
+                this::resumeFromPause,
+                this::restartScoredAttempt,
+                this::saveAndExitScoredGame,
+                this::leaveScoredGame
+        );
+        stage.addActor(pauseOutcomeLayer.root());
+
+        miowLayer = new MiowPointAwardLayer(pamPlayer, pamRoot, skin);
+        miowLayer.setPosition(36f, 210f);
+        stage.addActor(miowLayer);
+
         Gdx.input.setInputProcessor(stage);
+    }
+
+    private static final String HUD_ROOT = "ui/gameplay/hud/";
+
+    private BattlefieldMissionObjectives.MissionInfo scoredMissionInfo() {
+        return new BattlefieldMissionObjectives.MissionInfo(
+                "SCORED GAME",
+                List.of(
+                        "Earn MiowPoints for quick, multi, and simultaneous kills." + "\n" + "Don't let the zombies reach the house."
+                )
+        );
+    }
+
+    private void checkForMiowPointAward(String message) {
+        Integer amount = ScoredGameAward.parseAwardedAmount(message);
+        if (amount != null && miowLayer != null) {
+            miowLayer.award(amount);
+        }
     }
 
     // small helper, same as GameplayScreen's:
@@ -226,23 +285,97 @@ public final class ScoredGameBoardScreen implements Screen {
         statusLabel.setBounds(400f, 12f, 480f, 28f);
         hud.addActor(statusLabel);
 
-        TextButton forfeit = new TextButton("FORFEIT", skin, "purple");
-        forfeit.addListener(new ChangeListener() {
+        // was: TextButton forfeit + forfeitHud, calling scoredGameController.forfeit() directly.
+        // Forfeit now lives inside the pause overlay; this button only opens/closes it.
+        TextButton pauseButton = new TextButton("PAUSE", skin, "purple");
+        pauseButton.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = scoredGameController.forfeit();
-                showAction(result.getMessage());
-                if (result.getStatus()) {
-                    returnToScoredGameMenu();
-                }
+                togglePause();
             }
         });
-        Table forfeitHud = new Table();
-        forfeitHud.setBounds(1080f, 8f, 200f, 60f);
-        forfeitHud.add(forfeit).width(180f).height(56f);
-        hud.addActor(forfeitHud);
+        Table pauseHud = new Table();
+        pauseHud.setBounds(1080f, 8f, 200f, 60f);
+        pauseHud.add(pauseButton).width(180f).height(56f);
+        hud.addActor(pauseHud);
 
         return hud;
+    }
+
+    private void togglePause() {
+        if (outcomeShown) {
+            return;
+        }
+        paused = !paused;
+        if (pauseOutcomeLayer != null) {
+            pauseOutcomeLayer.setPaused(paused);
+        }
+        if (paused && hoverHighlight != null) {
+            hoverHighlight.setVisible(false);
+        }
+    }
+
+    private void resumeFromPause() {
+        if (!paused || outcomeShown) {
+            return;
+        }
+        paused = false;
+        if (pauseOutcomeLayer != null) {
+            pauseOutcomeLayer.setPaused(false);
+        }
+    }
+    private void restartScoredAttempt() {
+        showAction("SCORED GAME CANNOT BE RESTARTED");
+    }
+
+    private void saveAndExitScoredGame() {
+        ScoredGameBoardSnapshot snapshot = currentSnapshot();
+        if (snapshot != null && snapshot.state() == ScoredGameSession.State.RUNNING) {
+            Result<String> result = scoredGameController.forfeit();
+            if (result.getStatus()) {
+                checkForMiowPointAward(result.getMessage());
+            }
+        }
+        returnToScoredGameMenu();
+    }
+
+    private void leaveScoredGame() {
+        returnToScoredGameMenu();
+    }
+
+    private boolean isDebugModeEnabled() {
+        User user = Store.getLoggedInUser();
+        return user != null
+                && user.getSettings() != null
+                && user.getSettings().isDebugMode();
+    }
+
+    /**
+     * Scored Game has no per-plant cooldown to disable (see seedBank.sync's
+     * onCooldown lambda, which is already hardcoded to false) — this cheat is
+     * infinite sun only.
+     */
+    private void enablePlantTestingCheats() {
+        if (!isDebugModeEnabled()) {
+            showAction("ENABLE DEBUG MODE IN SETTINGS");
+            return;
+        }
+        Result<String> result = scoredGameController.cheatAddSuns(SCORED_TEST_CHEAT_SUN_TOPUP);
+        if (!result.getStatus()) {
+            showAction(result.getMessage());
+            return;
+        }
+        plantTestingCheatsEnabled = true;
+        showAction("CHEAT: INFINITE SUN");
+    }
+
+    private void maintainPlantTestingCheats(ScoredGameBoardSnapshot snapshot) {
+        if (!plantTestingCheatsEnabled || snapshot == null) {
+            return;
+        }
+        if (snapshot.sun() < SCORED_TEST_CHEAT_SUN_THRESHOLD) {
+            scoredGameController.cheatAddSuns(SCORED_TEST_CHEAT_SUN_TOPUP);
+        }
     }
 
     private void returnToScoredGameMenu() {
@@ -338,7 +471,8 @@ public final class ScoredGameBoardScreen implements Screen {
                             return;
                         }
                         Result<String> result = scoredGameController.plant(type.name(), cell[1], cell[0]);
-                        showAction(result.getMessage());
+                        checkForMiowPointAward(result.getMessage());
+                        showAction(ScoredGameAward.stripAwardMarker(result.getMessage()));
                         if (result.getStatus()) {
                             spawnPlantedIdleActor(type, cell[0], cell[1]);
                         }
@@ -384,11 +518,13 @@ public final class ScoredGameBoardScreen implements Screen {
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 
-        if (pamTextures != null) {
-            pamTextures.update();
+        if (!paused && Gdx.input.isKeyJustPressed(Input.Keys.C)) {
+            enablePlantTestingCheats();
         }
 
-        advanceSimulation(delta);
+        if (!paused) {
+            advanceSimulation(delta);
+        }
 
         ScoredGameBoardSnapshot snapshot = currentSnapshot();
         MiniGameSimulation simulation = currentSimulation();
@@ -405,28 +541,59 @@ public final class ScoredGameBoardScreen implements Screen {
             }
 
             if (lawnMowerAnimationLayer != null) {
-                lawnMowerAnimationLayer.sync(simulation == null ? null : simulation.getWorld(), false);
+                lawnMowerAnimationLayer.sync(
+                        simulation == null ? null : simulation.getWorld(), false);
             }
             if (mowerIdleLayer != null) {
                 mowerIdleLayer.sync(simulation == null ? null : simulation.getWorld(), false);
             }
 
+            maintainPlantTestingCheats(snapshot);
+
             sunLabel.setText(String.valueOf(snapshot.sun()));
 
             if (seedBank != null) {
-                // Scored Game has no per-plant cooldown/boost tracking, so
-                // only the sun-cost dark cover reflects real state.
                 seedBank.sync(snapshot.sun(), type -> false, type -> 0.0, type -> false);
             }
 
-            if (snapshot.state() != ScoredGameSession.State.RUNNING) {
-                returnToScoredGameMenu();
+            if (snapshot.state() != ScoredGameSession.State.RUNNING && !outcomeShown) {
+                showScoredOutcome(snapshot.state());
             }
         }
 
         updatePointerHighlight();
-        stage.act(delta);
+        stage.act(paused ? 0f : delta);
         stage.draw();
+    }
+
+    private void showScoredOutcome(ScoredGameSession.State state) {
+        outcomeShown = true;
+        paused = true;
+        GameOutcome mapped = state == ScoredGameSession.State.WON
+                ? GameOutcome.WON
+                : GameOutcome.LOST; // LOST and FORFEITED both read as a loss screen
+        if (pauseOutcomeLayer != null) {
+            pauseOutcomeLayer.showOutcome(mapped, "SCORED GAME");
+        }
+        if (hoverHighlight != null) {
+            hoverHighlight.setVisible(false);
+        }
+    }
+
+    private void advanceSimulation(float delta) {
+        tickAccumulator += Math.min(delta, 0.25f);
+        int ticks = Math.min(4, (int) (tickAccumulator * TICKS_PER_SECOND));
+        if (ticks <= 0) {
+            return;
+        }
+        tickAccumulator -= ticks / (float) TICKS_PER_SECOND;
+
+        Result<List<String>> advanced = scoredGameController.advance(ticks);
+        if (advanced.getStatus() && !advanced.getData().isEmpty()) {
+            String last = advanced.getData().get(advanced.getData().size() - 1);
+            checkForMiowPointAward(last);
+            showAction(ScoredGameAward.stripAwardMarker(last));
+        }
     }
 
     // ---------- Plant lifecycle (mirrors GameplayScreen) ----------
@@ -811,6 +978,10 @@ public final class ScoredGameBoardScreen implements Screen {
         if (hoverHighlight == null) {
             return;
         }
+        if (paused) {
+            hoverHighlight.setVisible(false);
+            return;
+        }
         Vector2 pointer = stage.getViewport().unproject(new Vector2(Gdx.input.getX(), Gdx.input.getY()));
         int[] cell = layout.screenToCell(pointer.x, pointer.y);
         if (cell[0] < 0) {
@@ -838,20 +1009,6 @@ public final class ScoredGameBoardScreen implements Screen {
             return;
         }
         statusLabel.setText(message.toUpperCase(Locale.ROOT));
-    }
-
-    private void advanceSimulation(float delta) {
-        tickAccumulator += Math.min(delta, 0.25f);
-        int ticks = Math.min(4, (int) (tickAccumulator * TICKS_PER_SECOND));
-        if (ticks <= 0) {
-            return;
-        }
-        tickAccumulator -= ticks / (float) TICKS_PER_SECOND;
-
-        Result<List<String>> advanced = scoredGameController.advance(ticks);
-        if (advanced.getStatus() && !advanced.getData().isEmpty()) {
-            showAction(advanced.getData().get(advanced.getData().size() - 1));
-        }
     }
 
     private PlantDefinition findDefinition(PlantType type) {
@@ -936,10 +1093,13 @@ public final class ScoredGameBoardScreen implements Screen {
             pamTextures.dispose();
             pamTextures = null;
         }
-        // in dispose(), alongside the other texture cleanup:
         if (whiteTexture != null) {
             whiteTexture.dispose();
             whiteTexture = null;
+        }
+        if (darkTintTexture != null) {
+            darkTintTexture.dispose();
+            darkTintTexture = null;
         }
     }
 }

@@ -48,7 +48,7 @@ public final class ScoredGameSession {
     private State state = State.READY;
     private boolean settled;
 
-    public ScoredGameSession(User user, LocalDate date, RandomSource random) {
+    public ScoredGameSession(User user, LocalDate date, RandomSource random, PlantSelection chosenSelection) {
         if (user == null || user.getUsername() == null || date == null || random == null) {
             throw new IllegalArgumentException("A scored-game session requires a user, date, and RNG.");
         }
@@ -58,8 +58,14 @@ public final class ScoredGameSession {
         SimulationWorld world = new SimulationWorld();
         world.addSun(50);
         this.simulation = new MiniGameSimulation(random, world, true);
-        this.selection = selectionFor(user);
+        this.selection = chosenSelection != null && !chosenSelection.isEmpty()
+                ? chosenSelection : selectionFor(user);
         this.board = new MiniGameBoardController(world, selection, new DefaultPlantSpecSource(plants));
+    }
+
+    // keep old constructor for any existing callers (auto-select path):
+    public ScoredGameSession(User user, LocalDate date, RandomSource random) {
+        this(user, date, random, null);
     }
 
     /** Cheat: adds sun directly to the running session. */

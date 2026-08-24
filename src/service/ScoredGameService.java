@@ -3,6 +3,7 @@ package service;
 import model.Result;
 import model.Store;
 import model.enums.MenuName;
+import model.inGame.PlantSelection;
 import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
 import model.sim.MiniGameSimulation;
@@ -27,6 +28,28 @@ public final class ScoredGameService {
         }
         this.users = users;
         this.clock = clock;
+    }
+
+    public Result<String> start(User user) {
+        return start(user, null);
+    }
+
+    public Result<String> start(User user, PlantSelection chosenSelection) {
+        Result<String> result = new Result<>();
+        if (user == null) {
+            result.appendToMessage("no user is logged in");
+            return result;
+        }
+        ScoredGameSession active = Store.getActiveScoredGameSession();
+        if (active != null && active.getState() == ScoredGameSession.State.RUNNING) {
+            result.appendToMessage("finish the running scored game first");
+            return result;
+        }
+        LocalDate today = LocalDate.now(clock);
+        ScoredGameSession session = new ScoredGameSession(
+                user, today, new SeededRandomSource(seedForAttempt(today)), chosenSelection);
+        Store.setActiveScoredGameSession(session);
+        return session.start();
     }
 
     public Result<String> open(User user) {
@@ -67,24 +90,6 @@ public final class ScoredGameService {
             }
         }
         return nuked;
-    }
-
-    public Result<String> start(User user) {
-        Result<String> result = new Result<>();
-        if (user == null) {
-            result.appendToMessage("no user is logged in");
-            return result;
-        }
-        ScoredGameSession active = Store.getActiveScoredGameSession();
-        if (active != null && active.getState() == ScoredGameSession.State.RUNNING) {
-            result.appendToMessage("finish the running scored game first");
-            return result;
-        }
-        LocalDate today = LocalDate.now(clock);
-        ScoredGameSession session = new ScoredGameSession(
-                user, today, new SeededRandomSource(seedForAttempt(today)));
-        Store.setActiveScoredGameSession(session);
-        return session.start();
     }
 
     public Result<List<String>> advance(User user, int ticks) {

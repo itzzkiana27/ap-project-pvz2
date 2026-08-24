@@ -162,12 +162,7 @@ public final class ScoredGameMenuScreen implements Screen {
         start.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = scoredGameController.start();
-                if (!result.getStatus()) {
-                    toast.showError(ScoredGameAward.stripAwardMarker(result.getMessage()));
-                    return;
-                }
-                game.setScreen(new ScoredGameBoardScreen(game, app));
+                game.setScreen(new PlantSelectionScreen(game, app, true));
             }
         });
         buttons.add(start).width(180f).height(56f).row();
@@ -180,24 +175,6 @@ public final class ScoredGameMenuScreen implements Screen {
             }
         });
         buttons.add(details).width(180f).height(56f).row();
-
-        TextButton forfeit = new TextButton("FORFEIT", skin, "purple");
-        forfeit.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = scoredGameController.forfeit();
-                if (!result.getStatus()) {
-                    toast.showError(ScoredGameAward.stripAwardMarker(result.getMessage()));
-                    return;
-                }
-                String cleaned = ScoredGameAward.stripAwardMarker(result.getMessage());
-                rebuild();
-                toast.showInfo(cleaned);
-                checkForMiowPointAward(result);
-            }
-        });
-        buttons.add(forfeit).width(180f).height(56f);
-
         content.add(buttons).left();
         return content;
     }

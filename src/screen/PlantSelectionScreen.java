@@ -84,13 +84,21 @@ public final class PlantSelectionScreen implements Screen {
     private Table detailPanel;
 
     private PlantDefinition focusedDefinition;
+    // constructor gains a mode flag
+    private final boolean scoredGameMode;
 
-    public PlantSelectionScreen(PvzGame game, App app) {
+    public PlantSelectionScreen(PvzGame game, App app, boolean scoredGameMode) {
         this.game = game;
         this.app = app;
         this.controller = app.getPlantSelectionController();
         this.collectionController = app.getCollectionController();
         this.menuController = app.getMenuController();
+        this.scoredGameMode = scoredGameMode;
+    }
+
+    // keep the old 2-arg constructor for Adventure call sites that don't pass a flag:
+    public PlantSelectionScreen(PvzGame game, App app) {
+        this(game, app, false);
     }
 
     @Override
@@ -100,9 +108,11 @@ public final class PlantSelectionScreen implements Screen {
         PvzSkinExtras.ensureDialogStyle(skin);
         toast = new ToastManager(stage, skin);
         Gdx.input.setInputProcessor(stage);
+        if (scoredGameMode) {
+            controller.beginScoredGame();
+        }
         buildScreen();
     }
-
     // ---------------------------------------------------------------- layout
 
     private void buildScreen() {
@@ -575,6 +585,21 @@ public final class PlantSelectionScreen implements Screen {
     // ---------------------------------------------------------------- actions
 
     private void handleStartGame() {
+        if (scoredGameMode) {
+            Result<PlantSelection> finished = controller.finishScoredSelection();
+            if (!finished.getStatus()) {
+                toast.showError(finished.getMessage());
+                return;
+            }
+            Result<String> started = app.getScoredGameController().start(finished.getData());
+            if (!started.getStatus()) {
+                toast.showError(started.getMessage());
+                return;
+            }
+            game.setScreen(new ScoredGameBoardScreen(game, app));
+            return;
+        }
+
         Result<GameSession> result = controller.startGame();
         if (result.getStatus()) {
             toast.showInfo(result.getMessage());

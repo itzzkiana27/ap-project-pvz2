@@ -41,6 +41,9 @@ public class PlantSelectionController {
     private Level level;
     private PlantSelection selection;
     private boolean cheatCapacityBypassed;
+    // new fields, alongside the existing ones
+    private boolean scoredGameMode;
+    private static final int SCORED_GAME_CAPACITY = 8;
 
     public PlantSelectionController(PlantRepository plantRepository, UserService userService) {
         this(plantRepository, userService, new SeededRandomSource(), null);
@@ -164,8 +167,13 @@ public class PlantSelectionController {
 
     public Result<List<String>> showLockedPlants() {
         Result<List<String>> result = new Result<>();
-
         if (notInSelection(result)) {
+            return result;
+        }
+        if (scoredGameMode) {
+            result.setStatus(true);
+            result.setData(List.of());
+            result.appendToMessage("no locked plants for this level");
             return result;
         }
 
@@ -228,24 +236,22 @@ public class PlantSelectionController {
             return result;
         }
 
-        User user = Store.getLoggedInUser();
 
+        User user = Store.getLoggedInUser();
         if (!user.getCollection().hasPlant(type)) {
             result.appendToMessage("you do not own this plant");
             return result;
         }
-
-        if (!level.getSelectionRules().allows(type)) {
+        if (!scoredGameMode && !level.getSelectionRules().allows(type)) {
             result.appendToMessage("this level does not allow this plant");
             return result;
         }
-
         if (selection.contains(type)) {
             result.appendToMessage("this plant is already selected");
             return result;
         }
-
-        if (selection.size() >= level.getSelectionRules().getCapacity()) {
+        int capacity = scoredGameMode ? SCORED_GAME_CAPACITY : level.getSelectionRules().getCapacity();
+        if (selection.size() >= capacity) {
             result.appendToMessage("all selection slots are full");
             return result;
         }
@@ -303,11 +309,10 @@ public class PlantSelectionController {
             result.appendToMessage("this plant is not selected");
             return result;
         }
-        if (level.getSelectionRules().isForced(type)) {
+        if (!scoredGameMode && level.getSelectionRules().isForced(type)) {
             result.appendToMessage("this plant is forced by the level");
             return result;
         }
-
         selection.remove(type);
 
         result.setStatus(true);
@@ -528,6 +533,9 @@ public class PlantSelectionController {
     }
 
     private boolean isSelectable(User user, PlantType type) {
+        if (scoredGameMode) {
+            return user.getCollection().hasPlant(type);
+        }
         return (user.getCollection().hasPlant(type) || level.getSelectionRules().isForced(type))
                 && level.getSelectionRules().allows(type);
     }
@@ -555,16 +563,14 @@ public class PlantSelectionController {
     }
 
     private boolean notInSelection(Result<?> result) {
-        if (level == null || selection == null) {
+        if (selection == null || (!scoredGameMode && level == null)) {
             result.appendToMessage("plant selection has not been started");
             return true;
         }
-
         if (Store.getLoggedInUser() == null) {
             result.appendToMessage("no user is logged in");
             return true;
         }
-
         return false;
     }
 
@@ -579,5 +585,51 @@ public class PlantSelectionController {
                 result.appendToMessage("\n\n");
             }
         }
+    }
+
+    /** Scored-Game counterpart to begin(Level) — no Level, no forced/excluded rules. */
+    public Result<String> beginScoredGame() {
+        Result<String> result = new Result<>();
+        this.level = null;
+        this.scoredGameMode = true;
+        this.selection = new PlantSelection();
+        this.cheatCapacityBypassed = false;
+        Store.setCurrentMenu(model.enums.MenuName.PLANT_SELECTION);
+        result.setStatus(true);
+        result.appendToMessage("selecting plants for today's scored game");
+        return result;
+    }
+
+    /** Scored-Game counterpart to startGame() — validates and hands back the
+     *  finished PlantSelection instead of building a GameSession/GameEngine. */
+    public Result<PlantSelection> finishScoredSelection() {
+        Result<PlantSelection> result = new Result<>();
+        if (!scoredGameMode || selection == null) {
+            result.appendToMessage("scored-game plant selection has not been started");
+            return result;
+        }
+        User user = Store.getLoggedInUser();
+        if (user == null) {
+            result.appendToMessage("no user is logged in");
+            return result;
+        }
+        if (selection.isEmpty()) {
+            result.appendToMessage("select at least one plant");
+            return result;
+        }
+        if (!cheatCapacityBypassed && selection.size() > SCORED_GAME_CAPACITY) {
+            result.appendToMessage("too many plants selected");
+            return result;
+        }
+        for (PlantType type : selection.getChosen()) {
+            if (!user.getCollection().hasPlant(type)) {
+                result.appendToMessage("a selected plant is no longer available: " + type.name());
+                return result;
+            }
+        }
+        result.setStatus(true);
+        result.setData(selection);
+        result.appendToMessage("plant selection finalized");
+        return result;
     }
 }

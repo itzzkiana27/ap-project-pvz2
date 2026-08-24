@@ -2,6 +2,7 @@ package controller;
 
 import model.Result;
 import model.Store;
+import model.inGame.PlantSelection;
 import model.scored.ScoredGameBoardSnapshot;
 import service.ScoredGameService;
 
@@ -40,5 +41,9 @@ public final class ScoredGameController {
     // ScoredGameController.java — add
     public Result<model.sim.MiniGameSimulation> boardSimulation() {
         return service.boardSimulation(Store.getLoggedInUser());
+    }
+
+    public Result<String> start(PlantSelection chosenSelection) {
+        return service.start(Store.getLoggedInUser(), chosenSelection);
     }
 }
