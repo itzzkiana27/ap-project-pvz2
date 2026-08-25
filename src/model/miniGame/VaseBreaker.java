@@ -49,18 +49,18 @@ public final class VaseBreaker extends MiniGame {
     public static VaseBreakerLevelRules rulesFor(int level) {
         return switch (level) {
             case 1 -> new VaseBreakerLevelRules(
-                    1, 2, 2, 3, 1, 0, 300,
+                    1, 3, 2, 2, 1, 0, 300,
                     List.of(PlantType.PEASHOOTER, PlantType.CABBAGE_PULT,
                             PlantType.WALL_NUT),
                     List.of(ZombieType.NORMAL, ZombieType.CONEHEAD));
             case 2 -> new VaseBreakerLevelRules(
-                    2, 2, 4, 3, 2, 1, 240,
+                    2, 1, 4, 4, 2, 1, 240,
                     List.of(PlantType.PEASHOOTER, PlantType.REPEATER,
                             PlantType.CABBAGE_PULT, PlantType.WALL_NUT),
                     List.of(ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.BUCKETHEAD));
             case 3 -> new VaseBreakerLevelRules(
-                    3, 1, 6, 5, 2, 2, 180,
+                    3, 1, 5, 6, 2, 2, 180,
                     List.of(PlantType.PEASHOOTER, PlantType.REPEATER,
                             PlantType.CABBAGE_PULT, PlantType.SNOW_PEA,
                             PlantType.WALL_NUT),

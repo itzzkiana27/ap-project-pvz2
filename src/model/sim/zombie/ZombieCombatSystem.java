@@ -176,6 +176,7 @@ public class ZombieCombatSystem implements SimulationSystem {
             }
         }
         world.getPlants().remove(plant);
+        world.removeProducerAt(plant.getTileX(), plant.getTileY());
         world.recordPlantLost();
         context.emit("Plant " + plant.getType().name()
                 + " at (" + plant.getTileX() + ", " + plant.getTileY() + ") is destroyed.");

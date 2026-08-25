@@ -32,6 +32,7 @@ final class ProjectileVisualActor extends Actor {
     private float stateTime;
     private boolean initialized;
     private boolean failed;
+    private boolean externallyDriven;
 
     ProjectileVisualActor(PamPlayer pamPlayer, TextureBank textureBank) {
         this.pamPlayer = pamPlayer;
@@ -43,8 +44,14 @@ final class ProjectileVisualActor extends Actor {
         if (projectile == null || pamPlayer == null) {
             return;
         }
-        ProjectileAssetCatalog.VisualSpec wanted =
-                ProjectileAssetCatalog.forProjectile(projectile);
+        updateStyle(ProjectileAssetCatalog.forProjectile(projectile));
+    }
+
+    /** Uses the same fitted renderer for simulation-backed projectiles. */
+    void updateStyle(ProjectileAssetCatalog.VisualSpec wanted) {
+        if (wanted == null || pamPlayer == null) {
+            return;
+        }
         if (wanted.equals(visualSpec)
                 && (animationBounds != null || staticRegion != null)
                 && !failed) {
@@ -104,11 +111,15 @@ final class ProjectileVisualActor extends Actor {
         }
     }
 
+    void setExternallyDriven(boolean externallyDriven) {
+        this.externallyDriven = externallyDriven;
+    }
+
     @Override
     public void act(float delta) {
         super.act(delta);
         stateTime += Math.max(0f, delta);
-        if (!initialized) {
+        if (!initialized || externallyDriven) {
             return;
         }
         float follow = 1f - (float) Math.exp(-24f * Math.max(0f, delta));

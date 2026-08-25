@@ -8,6 +8,7 @@ import model.miniGame.MiniGameSession;
 import model.miniGame.MiniGameSessionFactory;
 import model.miniGame.MiniGameStatus;
 import model.sim.GameOutcome;
+import model.sim.SimulationWorld;
 import model.user.User;
 import service.DomainEventPublisher;
 import service.MiniGameService;
@@ -87,6 +88,38 @@ public class MiniGameController {
         return service.executeStrategyCommand(user, input);
     }
 
+    public Result<String> cheatRemoveCooldown(User user) {
+        MiniGameSession active = activeRunningSession(user);
+        if (active == null) {
+            return unavailableCheat();
+        }
+        return boardFor(active).cheatRemoveCooldown();
+    }
+
+    public Result<String> cheatAddSuns(User user, int count) {
+        MiniGameSession active = activeRunningSession(user);
+        if (active == null) {
+            return unavailableCheat();
+        }
+        return boardFor(active).cheatAddSuns(count);
+    }
+
+    public Result<String> cheatAddPlantFood(User user) {
+        MiniGameSession active = activeRunningSession(user);
+        if (active == null) {
+            return unavailableCheat();
+        }
+        return boardFor(active).cheatAddPlantFood();
+    }
+
+    public Result<String> cheatEnablePlantTesting(User user) {
+        MiniGameSession active = activeRunningSession(user);
+        if (active == null) {
+            return unavailableCheat();
+        }
+        return boardFor(active).cheatEnablePlantTesting();
+    }
+
     public Result<MiniGameSession> finish(User user, GameOutcome outcome) {
         return service.finish(user, outcome);
     }
@@ -149,5 +182,26 @@ public class MiniGameController {
                 new NewsService(users),
                 new DomainEventPublisher(new DomainEventBus(), users)
         );
+    }
+
+    private MiniGameSession activeRunningSession(User user) {
+        MiniGameSession active = Store.getActiveMiniGameSession();
+        if (user == null || active == null
+                || active.getState() != model.miniGame.MiniGameLifecycleState.RUNNING
+                || !active.getOwnerUsername().equals(user.getUsername())) {
+            return null;
+        }
+        return active;
+    }
+
+    private MiniGameBoardController boardFor(MiniGameSession active) {
+        SimulationWorld world = active.getSimulation().getWorld();
+        return new MiniGameBoardController(world, null, null);
+    }
+
+    private Result<String> unavailableCheat() {
+        Result<String> result = new Result<>();
+        result.appendToMessage("start a minigame before using gameplay cheats");
+        return result;
     }
 }

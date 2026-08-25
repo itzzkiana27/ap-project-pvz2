@@ -31,6 +31,21 @@ public class MiniGameMenu extends MenuView {
             print(controller.advance(Store.getLoggedInUser(), Integer.parseInt(matcher.group(1))));
             return;
         }
+        if (Command.CHEAT_REMOVE_COOLDOWN.matches(input)) {
+            print(controller.cheatRemoveCooldown(Store.getLoggedInUser()));
+            return;
+        }
+        if (Command.CHEAT_ADD_SUNS.matches(input)) {
+            Matcher matcher = Command.CHEAT_ADD_SUNS.getMatcher(input);
+            matcher.matches();
+            print(controller.cheatAddSuns(
+                    Store.getLoggedInUser(), Integer.parseInt(matcher.group(1))));
+            return;
+        }
+        if (Command.CHEAT_ADD_PLANT_FOOD.matches(input)) {
+            print(controller.cheatAddPlantFood(Store.getLoggedInUser()));
+            return;
+        }
         if (Command.MINIGAME_COMMAND.matches(input)) {
             Matcher matcher = Command.MINIGAME_COMMAND.getMatcher(input);
             matcher.matches();

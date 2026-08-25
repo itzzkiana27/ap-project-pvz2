@@ -14,6 +14,7 @@ public class SunProducer {
     private final int tileX;
     private final int tileY;
     private final int productionIntervalTicks;
+    private final int productionAmount;
 
     private int ticksSinceProduction;
     private Sun uncollectedSun;
@@ -24,10 +25,22 @@ public class SunProducer {
             int tileY,
             int productionIntervalTicks
     ) {
+        this(plantTypeLabel, tileX, tileY, productionIntervalTicks,
+                SunType.NORMAL.getValue());
+    }
+
+    public SunProducer(
+            String plantTypeLabel,
+            int tileX,
+            int tileY,
+            int productionIntervalTicks,
+            int productionAmount
+    ) {
         this.plantTypeLabel = plantTypeLabel;
         this.tileX = tileX;
         this.tileY = tileY;
-        this.productionIntervalTicks = productionIntervalTicks;
+        this.productionIntervalTicks = Math.max(1, productionIntervalTicks);
+        this.productionAmount = Math.max(0, productionAmount);
     }
 
     public int getTileX() {
@@ -55,7 +68,7 @@ public class SunProducer {
     }
 
     private void produce(TickContext context) {
-        uncollectedSun = Sun.onPlant(SunType.NORMAL, tileX, tileY);
+        uncollectedSun = Sun.onPlant(tileX, tileY, productionAmount);
         context.getWorld().getSuns().add(uncollectedSun);
         context.getWorld().recordProducedSun(uncollectedSun.getValue());
         ticksSinceProduction = 0;

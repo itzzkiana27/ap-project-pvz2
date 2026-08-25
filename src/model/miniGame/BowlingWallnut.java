@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 /** Three-level mandatory Wall-nut Bowling strategy. */
 public final class BowlingWallnut extends MiniGame {
+    private static final double BOWLING_SPEED_TILES_PER_SECOND = 3.2;
     private static final Pattern PLANT = Pattern.compile(
             "^plant\\s+conveyor\\s+-i\\s+(\\d+)\\s+-l\\s+\\(\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\)$",
             Pattern.CASE_INSENSITIVE);
@@ -30,7 +31,8 @@ public final class BowlingWallnut extends MiniGame {
     public static WallNutBowlingLevelRules rulesFor(int level) {
         return switch (level) {
             case 1 -> new WallNutBowlingLevelRules(
-                    1, 2, 5, 3, 30, 90, 12, 1600, 5.0,
+                    1, 2, 5, 3, 50, 90, 12, 1600,
+                    BOWLING_SPEED_TILES_PER_SECOND,
                     List.of(
                             BowlingPlantType.BOWLING_WALL_NUT,
                             BowlingPlantType.EXPLODE_O_NUT,
@@ -42,7 +44,8 @@ public final class BowlingWallnut extends MiniGame {
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.NORMAL, ZombieType.CONEHEAD));
             case 2 -> new WallNutBowlingLevelRules(
-                    2, 2, 5, 2, 36, 70, 28, 1300, 5.0,
+                    2, 2, 5, 2, 60, 70, 28, 1300,
+                    BOWLING_SPEED_TILES_PER_SECOND,
                     List.of(
                             BowlingPlantType.BOWLING_WALL_NUT,
                             BowlingPlantType.BOWLING_WALL_NUT,
@@ -57,7 +60,8 @@ public final class BowlingWallnut extends MiniGame {
                             ZombieType.CONEHEAD, ZombieType.BUCKETHEAD,
                             ZombieType.NORMAL, ZombieType.CONEHEAD));
             case 3 -> new WallNutBowlingLevelRules(
-                    3, 1, 5, 1, 42, 50, 52, 1000, 5.0,
+                    3, 1, 5, 1, 70, 50, 52, 1000,
+                    BOWLING_SPEED_TILES_PER_SECOND,
                     List.of(
                             BowlingPlantType.BOWLING_WALL_NUT,
                             BowlingPlantType.BOWLING_WALL_NUT,

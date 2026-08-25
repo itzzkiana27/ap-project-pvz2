@@ -49,6 +49,7 @@ public class PlantInstance implements PlantRenderable {
 
     public void markAttacked() {
         lastAttackAt = ageSeconds;
+        state.put("LAST_ATTACK_AT", lastAttackAt);
     }
 
     public boolean isAttackingWithin(double windowSeconds) {
@@ -57,6 +58,7 @@ public class PlantInstance implements PlantRenderable {
 
     public void markDamaged() {
         lastDamagedAt = ageSeconds;
+        state.put("LAST_DAMAGED_AT", lastDamagedAt);
     }
 
     public boolean isDamagedWithin(double windowSeconds) {
@@ -131,6 +133,12 @@ public class PlantInstance implements PlantRenderable {
 
     public int getHp() {
         return hp;
+    }
+
+    public void restoreToFullHealth() {
+        hp = spec.getHp();
+        lastDamagedAt = Double.NEGATIVE_INFINITY;
+        state.remove("LAST_DAMAGED_AT");
     }
 
     public void setStackedOnSupport(boolean stackedOnSupport) {

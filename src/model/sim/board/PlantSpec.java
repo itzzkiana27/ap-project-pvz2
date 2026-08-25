@@ -78,6 +78,14 @@ public final class PlantSpec {
         return hasPlantFoodEffect;
     }
 
+    public int getSunProductionAmount() {
+        return sunProductionAmount;
+    }
+
+    public int getProductionIntervalTicks() {
+        return productionIntervalTicks;
+    }
+
     public static Builder builder(PlantType type) {
         return new Builder(type);
     }
@@ -137,6 +145,16 @@ public final class PlantSpec {
 
         public Builder hasPlantFoodEffect(boolean value) {
             this.hasPlantFoodEffect = value;
+            return this;
+        }
+
+        public Builder sunProductionAmount(int value) {
+            this.sunProductionAmount = Math.max(0, value);
+            return this;
+        }
+
+        public Builder productionIntervalTicks(int value) {
+            this.productionIntervalTicks = Math.max(0, value);
             return this;
         }
 

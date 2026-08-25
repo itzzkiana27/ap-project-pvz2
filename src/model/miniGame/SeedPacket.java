@@ -2,7 +2,7 @@ package model.miniGame;
 
 import model.enums.PlantType;
 
-/** A temporary one-use packet dropped by a vase. Its timer never pauses. */
+/** A one-use packet dropped by a vase and stored after collection. */
 public final class SeedPacket {
     public enum State {
         DROPPED,
@@ -78,8 +78,9 @@ public final class SeedPacket {
     }
 
     public boolean expireIfDue(long currentTick) {
-        if ((state == State.DROPPED || state == State.COLLECTED)
-                && currentTick >= expiresAtTick) {
+        // Only uncollected packets expire. Once the player picks one up, the
+        // Vasebreaker conveyor is inventory and must retain it until planting.
+        if (state == State.DROPPED && currentTick >= expiresAtTick) {
             state = State.EXPIRED;
             return true;
         }

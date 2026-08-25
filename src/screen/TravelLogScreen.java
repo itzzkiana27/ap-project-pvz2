@@ -24,6 +24,7 @@ import controller.TravelMenuController;
 import model.Result;
 import model.Store;
 import model.miniGame.MiniGameProgress;
+import model.miniGame.MiniGameSession;
 import model.miniGame.MiniGameStatus;
 import model.user.User;
 import model.utility.QuestInstance;
@@ -74,6 +75,13 @@ public final class TravelLogScreen implements Screen {
         this.game = game;
         this.menuController = app.getMenuController();
         this.travelController = app.getTravelController();
+    }
+
+    public TravelLogScreen(PvzGame game, App app, TravelLogPage selectedPage) {
+        this(game, app);
+        if (selectedPage != null) {
+            this.selectedPage = selectedPage;
+        }
     }
 
     @Override
@@ -568,7 +576,7 @@ public final class TravelLogScreen implements Screen {
 
         Label subtitle = new Label(
                 "Choose an unlocked level "
-                        + "to preview its game mode.",
+                        + "to start its game mode.",
                 skin
         );
 
@@ -762,7 +770,7 @@ public final class TravelLogScreen implements Screen {
         Label description = new Label(
                 progress.isUnlocked()
                         ? "Three levels • choose PLAY "
-                        + "to preview an available level"
+                        + "to start an available level"
                         : "Clear earlier mini-games "
                         + "to unlock this challenge",
                 skin
@@ -885,15 +893,39 @@ public final class TravelLogScreen implements Screen {
                         ChangeEvent event,
                         Actor actor
                 ) {
-                    toast.showInfo(
-                            "The screen for "
-                                    + miniGame.definition()
-                                    .getDisplayName()
-                                    + " level "
-                                    + level
-                                    + " has not been "
-                                    + "implemented yet."
-                    );
+                    Result<MiniGameSession> selected =
+                            travelController.selectMiniGame(
+                                    miniGame.definition()
+                                            .getId()
+                                            .getToken(),
+                                    level
+                            );
+
+                    if (!selected.getStatus()) {
+                        String message = selected.getMessage();
+                        toast.showInfo(
+                                message == null || message.isBlank()
+                                        ? "Could not select the mini-game."
+                                        : message
+                        );
+                        return;
+                    }
+
+                    Result<MiniGameSession> started =
+                            travelController.startMiniGame();
+
+                    if (!started.getStatus()
+                            || started.getData() == null) {
+                        String message = started.getMessage();
+                        toast.showInfo(
+                                message == null || message.isBlank()
+                                        ? "Could not start the mini-game."
+                                        : message
+                        );
+                        return;
+                    }
+
+                    game.goToScreenForCurrentMenu();
                 }
             });
 

@@ -2,6 +2,12 @@ package screen;
 
 import com.badlogic.gdx.Game;
 import controller.App;
+import model.Store;
+import model.miniGame.MiniGameSession;
+import model.utility.TravelLogPage;
+import screen.gameplay.BowlingWallnutScreen;
+import screen.gameplay.IZombieScreen;
+import screen.gameplay.VaseBreakerScreen;
 
 public final class PvzGame extends Game {
 
@@ -12,17 +18,12 @@ public final class PvzGame extends Game {
         app = new App();
         System.out.println(app.start().getMessage());
 
-        // Cheat menu: dev-only landing screen with a button to every menu,
-        // so each teammate can jump straight to the menu they're building.
         setScreen(new CheatScreen(this, app));
     }
 
-    /**
-     * هر Controller بعد از یک اکشن موفق، این متد را صدا می‌زند
-     * تا صفحه عوض شود.
-     */
+    /** Routes the active model menu to its real LibGDX screen. */
     public void goToScreenForCurrentMenu() {
-        switch (model.Store.getCurrentMenu()) {
+        switch (Store.getCurrentMenu()) {
             case REGISTER -> setScreen(new RegisterScreen(this, app));
             case LOGIN -> setScreen(new LoginScreen(this, app));
             case MAIN -> setScreen(new MainMenuScreen(this, app));
@@ -32,14 +33,35 @@ public final class PvzGame extends Game {
             case COLLECTION -> setScreen(new CollectionScreen(this, app));
             case GAMEPLAY -> setScreen(new GameplayScreen(this, app));
             case TRAVEL_LOG -> setScreen(new TravelLogScreen(this, app));
+            case MINIGAME -> openActiveMiniGame();
             case SETTINGS -> setScreen(new SettingsScreen(this,app));
             case PROFILE -> setScreen(new ProfileScreen(this,app));
             case LEADERBOARD -> setScreen(new LeaderboardScreen(this, app));
             case PLANT_SELECTION -> setScreen(new PlantSelectionScreen(this, app));
             case SCORED_GAME -> setScreen(new ScoredGameMenuScreen(this, app));
-            // ... بقیه‌ی MenuNameها به مرور اضافه می‌شن
             default -> setScreen(new RegisterScreen(this, app));
         }
+    }
+
+    private void openActiveMiniGame() {
+        MiniGameSession session = Store.getActiveMiniGameSession();
+        if (session == null || session.getDefinition() == null) {
+            openMiniGameTravelLog();
+            return;
+        }
+
+        switch (session.getDefinition().getId()) {
+            case VASE_BREAKER -> setScreen(new VaseBreakerScreen(this, app, session));
+            case BOWLING_WALLNUT -> setScreen(new BowlingWallnutScreen(this, app, session));
+            case I_ZOMBIE -> setScreen(new IZombieScreen(this, app, session));
+            // These strategies return to the vault until their full Scene2D
+            // presentations are implemented.
+            case BEGHOULED, ZOMBOTANY -> openMiniGameTravelLog();
+        }
+    }
+
+    private void openMiniGameTravelLog() {
+        setScreen(new TravelLogScreen(this, app, TravelLogPage.MINIGAME));
     }
 
     public App getApp() {
@@ -51,7 +73,9 @@ public final class PvzGame extends Game {
         if (getScreen() != null) {
             getScreen().dispose();
         }
-        app.getUserService().shutdown();
+        if (app != null && app.getUserService() != null) {
+            app.getUserService().shutdown();
+        }
         super.dispose();
     }
 }

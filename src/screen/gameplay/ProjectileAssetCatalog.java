@@ -133,6 +133,41 @@ public final class ProjectileAssetCatalog {
     private ProjectileAssetCatalog() {
     }
 
+    /** Projectile artwork lookup for simulations that expose a source plant
+     * without using Adventure's Projectile runtime object. */
+    public static VisualSpec forPlantType(PlantType source) {
+        if (source == null) {
+            return PEA;
+        }
+        return switch (source) {
+            case SNOW_PEA -> SNOW_PEA;
+            case FIRE_PEASHOOTER -> FIRE_PEA;
+            case GOO_PEASHOOTER -> GOO_PEA;
+            case CABBAGE_PULT -> new VisualSpec(
+                    "768/INITIAL/EFFECTS/T_CABBAGEPULT_PROJECTILE/"
+                            + "T_CABBAGEPULT_PROJECTILE.PAM",
+                    "animation", .54f);
+            case KERNEL_PULT -> KERNEL;
+            case MELON_PULT -> new VisualSpec(
+                    "768/INITIAL/EFFECTS/T_MELON_PROJECTILE/"
+                            + "T_MELON_PROJECTILE.PAM",
+                    "animation", .64f);
+            case WINTER_MELON -> new VisualSpec(
+                    "768/FULL/EFFECTS/T_WINTERMELON_PROJECTILE/"
+                            + "T_WINTERMELON_PROJECTILE.PAM",
+                    "animation", .64f);
+            case PEPPER_PULT -> new VisualSpec(
+                    "768/FULL/EFFECTS/T_PEPPERPULT_PROJECTILE/"
+                            + "T_PEPPERPULT_PROJECTILE.PAM",
+                    "animation", .58f);
+            case PUFF_SHROOM -> PUFF;
+            case SEA_SHROOM -> SEA_SHROOM;
+            case FUME_SHROOM -> FUME_SHROOM;
+            case MEGA_GATLING_PEA -> MEGA_GATLING;
+            default -> PEA;
+        };
+    }
+
     public static VisualSpec forProjectile(Projectile projectile) {
         if (projectile == null) {
             return PEA;
@@ -356,10 +391,16 @@ public final class ProjectileAssetCatalog {
      * existing 0.6 s attack window.
      */
     public static double releaseDelaySeconds(Projectile projectile) {
-        if (projectile == null || projectile.getSourceType() == null) {
+        return releaseDelaySeconds(
+                projectile == null ? null : projectile.getSourceType());
+    }
+
+    /** Same authored release timing for simulation-backed plant attacks. */
+    public static double releaseDelaySeconds(PlantType sourceType) {
+        if (sourceType == null) {
             return 0.0;
         }
-        return switch (projectile.getSourceType()) {
+        return switch (sourceType) {
             case CABBAGE_PULT -> 18.0 / 30.0;
             case KERNEL_PULT -> 19.0 / 30.0;
             case MELON_PULT -> 21.0 / 30.0;

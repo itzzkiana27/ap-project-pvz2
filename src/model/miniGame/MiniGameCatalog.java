@@ -34,7 +34,7 @@ public final class MiniGameCatalog {
                 List.of(
                         config(MiniGameId.VASE_BREAKER, 1, 8, 2, 0, 2400, rows, columns),
                         config(MiniGameId.VASE_BREAKER, 2, 12, 9, 0, 2100, rows, columns),
-                        config(MiniGameId.VASE_BREAKER, 3, 16, 16, 0, 1800, rows, columns)
+                        config(MiniGameId.VASE_BREAKER, 3, 16, 15, 0, 1800, rows, columns)
                 )
         );
         MiniGameDefinition bowling = new MiniGameDefinition(

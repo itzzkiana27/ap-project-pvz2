@@ -21,6 +21,9 @@ import model.sim.board.Tile;
  */
 public class MiniGameBoardController {
 
+    public static final int TEST_CHEAT_SUN = 999_999;
+    public static final int TEST_CHEAT_SUN_THRESHOLD = 500_000;
+
     private final SimulationWorld world;
     private final PlantSelection selection;
     private final PlantSpecSource specSource;
@@ -121,6 +124,7 @@ public class MiniGameBoardController {
         }
 
         world.getPlants().remove(removed);
+        world.removeProducerAt(x, y);
 
         result.setStatus(true);
         result.setData(removed.getType().name());
@@ -138,6 +142,41 @@ public class MiniGameBoardController {
         result.appendToMessage("plant cooldowns disabled for this game");
 
         return result;
+    }
+
+    /** Handles {@code cheat add -n <count> suns} in every minigame. */
+    public Result<String> cheatAddSuns(int count) {
+        Result<String> result = new Result<>();
+        if (count <= 0) {
+            result.appendToMessage("count must be a positive integer");
+            result.setData(String.valueOf(world.getSunBalance()));
+            return result;
+        }
+        world.addSun(count);
+        result.setStatus(true);
+        result.setData(String.valueOf(world.getSunBalance()));
+        result.appendToMessage("sun: " + world.getSunBalance());
+        return result;
+    }
+
+    /** Adventure's C-key testing cheat, shared by every minigame board. */
+    public Result<String> cheatEnablePlantTesting() {
+        Result<String> result = new Result<>();
+        world.disableCooldowns();
+        if (world.getSunBalance() < TEST_CHEAT_SUN) {
+            world.addSun(TEST_CHEAT_SUN - world.getSunBalance());
+        }
+        result.setStatus(true);
+        result.setData(String.valueOf(world.getSunBalance()));
+        result.appendToMessage("cheat: infinite sun + no cooldown");
+        return result;
+    }
+
+    /** Keeps the C-key sun balance infinite after plants spend sun. */
+    public void maintainPlantTestingCheat() {
+        if (world.getSunBalance() < TEST_CHEAT_SUN_THRESHOLD) {
+            world.addSun(TEST_CHEAT_SUN - world.getSunBalance());
+        }
     }
 
     /** Handles {@code feed plant -l (<x>, <y>)}. */
@@ -169,8 +208,15 @@ public class MiniGameBoardController {
         }
 
         world.spendPlantFood();
-        // Applying the plant's specific plant-food effect belongs to the plant
-        // behaviour layer; this records that it fires.
+        if (isDefender(plant.getType())) {
+            plant.restoreToFullHealth();
+        } else if (plant.getSpec().getSunProductionAmount() > 0) {
+            world.addSun(plant.getSpec().getSunProductionAmount() * 3);
+        } else {
+            // Shooter/lobber food uses the shared rapid-action burst.
+            plant.putState("PLANT_FOOD_SHOTS_REMAINING", 5);
+        }
+        plant.putState("PLANT_FOOD_TRIGGERED", true);
 
         result.setStatus(true);
         result.setData(plant.getType().name());
@@ -295,6 +341,15 @@ public class MiniGameBoardController {
         AS_SUPPORT,
         ON_SUPPORT,
         REJECTED
+    }
+
+    private boolean isDefender(PlantType type) {
+        return type == PlantType.WALL_NUT
+                || type == PlantType.TALL_NUT
+                || type == PlantType.ENDURIAN
+                || type == PlantType.GARLIC
+                || type == PlantType.PUMPKIN
+                || type == PlantType.EXPLODE_O_NUT;
     }
 
     private Placement placementFor(Tile tile, PlantSpec spec) {

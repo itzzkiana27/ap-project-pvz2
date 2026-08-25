@@ -14,9 +14,13 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import model.enums.PlantType;
+import model.miniGame.SeedPacket;
 import model.sim.adventure.AdventureRuntimeState;
 
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 /**
@@ -38,6 +42,7 @@ public final class BattlefieldConveyorBelt {
 
     private final Texture whiteTexture;
     private final Texture cardTexture;
+    private final Texture selectedCardTexture;
     private final Skin skin;
     private final Function<PlantType, Texture> iconLoader;
     private final BattlefieldSeedBank.SeedDragHandler dragHandler;
@@ -54,8 +59,21 @@ public final class BattlefieldConveyorBelt {
             Function<PlantType, Texture> iconLoader,
             BattlefieldSeedBank.SeedDragHandler dragHandler
     ) {
+        this(whiteTexture, cardTexture, cardTexture, skin, iconLoader, dragHandler);
+    }
+
+    public BattlefieldConveyorBelt(
+            Texture whiteTexture,
+            Texture cardTexture,
+            Texture selectedCardTexture,
+            Skin skin,
+            Function<PlantType, Texture> iconLoader,
+            BattlefieldSeedBank.SeedDragHandler dragHandler
+    ) {
         this.whiteTexture = whiteTexture;
         this.cardTexture = cardTexture;
+        this.selectedCardTexture = selectedCardTexture == null
+                ? cardTexture : selectedCardTexture;
         this.skin = skin;
         this.iconLoader = iconLoader;
         this.dragHandler = dragHandler;
@@ -129,11 +147,90 @@ public final class BattlefieldConveyorBelt {
         }
     }
 
+    /** Shows only the exact packets collected from Vasebreaker vases. */
+    public void syncInventory(
+            List<SeedPacket> packets,
+            int selectedPacketId,
+            BiConsumer<Integer, PlantType> selectionHandler
+    ) {
+        Map<PlantType, PacketStack> inventory = new LinkedHashMap<>();
+        if (packets != null) {
+            for (SeedPacket packet : packets) {
+                if (packet.getState() != SeedPacket.State.COLLECTED) {
+                    continue;
+                }
+                PacketStack stack = inventory.computeIfAbsent(
+                        packet.getPlantType(), ignored -> new PacketStack());
+                stack.count++;
+                if (stack.firstPacketId < 0) {
+                    stack.firstPacketId = packet.getId();
+                }
+                if (packet.getId() == selectedPacketId) {
+                    stack.selectedPacketId = packet.getId();
+                }
+            }
+        }
+
+        String signature = "inventory:" + selectedPacketId + ':' + inventory;
+        if (signature.equals(renderedSignature)) {
+            return;
+        }
+        renderedSignature = signature;
+        packetLayer.clearChildren();
+        waitingLabel.setVisible(inventory.isEmpty());
+        if (inventory.isEmpty()) {
+            return;
+        }
+
+        float availableHeight = packetLayer.getHeight();
+        float gap = 7f;
+        float cardHeight = Math.min(CARD_HEIGHT,
+                (availableHeight - gap * Math.max(0, inventory.size() - 1))
+                        / inventory.size());
+        float y = availableHeight - cardHeight;
+        for (Map.Entry<PlantType, PacketStack> entry : inventory.entrySet()) {
+            PacketStack packetStack = entry.getValue();
+            int packetId = packetStack.selectedPacketId >= 0
+                    ? packetStack.selectedPacketId : packetStack.firstPacketId;
+            boolean selected = packetStack.selectedPacketId >= 0;
+            Stack card = buildPacket(
+                    entry.getKey(), packetStack.count, selected,
+                    () -> selectionHandler.accept(packetId, entry.getKey()));
+            card.setBounds(1f, y, CARD_WIDTH, cardHeight);
+            packetLayer.addActor(card);
+            y -= cardHeight + gap;
+        }
+    }
+
+    private static final class PacketStack {
+        private int count;
+        private int firstPacketId = -1;
+        private int selectedPacketId = -1;
+
+        @Override
+        public String toString() {
+            return count + "/" + firstPacketId + "/" + selectedPacketId;
+        }
+    }
+
     private Stack buildPacket(PlantType type, int count) {
+        return buildPacket(type, count, false, null);
+    }
+
+    private Stack buildPacket(PlantType type, int count, Runnable onClick) {
+        return buildPacket(type, count, false, onClick);
+    }
+
+    private Stack buildPacket(
+            PlantType type,
+            int count,
+            boolean selected,
+            Runnable onClick
+    ) {
         Stack stack = new Stack();
         stack.setTouchable(Touchable.enabled);
 
-        Image background = new Image(cardTexture);
+        Image background = new Image(selected ? selectedCardTexture : cardTexture);
         background.setTouchable(Touchable.disabled);
         stack.add(background);
 
@@ -187,7 +284,7 @@ public final class BattlefieldConveyorBelt {
                     if (Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) {
                         return;
                     }
-                    dragging = dragHandler.onDragStart(type);
+                    dragging = dragHandler != null && dragHandler.onDragStart(type);
                     if (!dragging) {
                         activePointer = -1;
                         return;
@@ -208,6 +305,8 @@ public final class BattlefieldConveyorBelt {
                 stack.setColor(Color.WHITE);
                 if (wasDragging) {
                     dragHandler.onDragEnd(type, event.getStageX(), event.getStageY());
+                } else if (onClick != null) {
+                    onClick.run();
                 }
             }
         });

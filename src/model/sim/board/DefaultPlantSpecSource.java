@@ -34,6 +34,14 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
         }
 
         boolean lilyPad = type == PlantType.LILY_PAD;
+        int sunProduction = switch (type) {
+            case SUNFLOWER -> 50;
+            case TWIN_SUNFLOWER -> 100;
+            case SUN_SHROOM -> 25;
+            case PRIMAL_SUNFLOWER -> 75;
+            case GOLD_BLOOM -> 375;
+            default -> 0;
+        };
         return PlantSpec.builder(type)
                 .sunCost(definition.getCost())
                 .rechargeTicks(definition.getRechargeTime() * TickContext.TICKS_PER_SECOND)
@@ -45,6 +53,10 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
                 .hasPlantFoodEffect(definition.getPlantFoodEffect() != null
                         && !definition.getPlantFoodEffect().isBlank()
                         && !definition.getPlantFoodEffect().equalsIgnoreCase("none"))
+                .sunProductionAmount(sunProduction)
+                .productionIntervalTicks(sunProduction <= 0 ? 0 : Math.max(1,
+                        (int) Math.round(definition.getActionInterval()
+                                * TickContext.TICKS_PER_SECOND)))
                 .build();
     }
 }

@@ -6,6 +6,7 @@ import model.enums.PlantType;
 import model.enums.TerrainType;
 import model.sim.GameOutcome;
 import model.sim.board.Board;
+import model.sim.board.PlantInstance;
 import model.sim.zombie.ZombieDeath;
 import model.sim.zombie.ZombieInstance;
 import model.sim.adventure.AdventureRuntimeState;
@@ -247,5 +248,20 @@ public class SimulationWorld implements MowerState {
 
     public void addPlant(Damageable plant) {
         plants.add(plant);
+        if (plant instanceof PlantInstance instance
+                && instance.getSpec().getSunProductionAmount() > 0
+                && instance.getSpec().getProductionIntervalTicks() > 0) {
+            producers.add(new SunProducer(
+                    instance.getType().name(),
+                    instance.getTileX(),
+                    instance.getTileY(),
+                    instance.getSpec().getProductionIntervalTicks(),
+                    instance.getSpec().getSunProductionAmount()));
+        }
+    }
+
+    public void removeProducerAt(int x, int y) {
+        producers.removeIf(producer ->
+                producer.getTileX() == x && producer.getTileY() == y);
     }
 }

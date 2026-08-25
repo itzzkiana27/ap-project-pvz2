@@ -93,6 +93,13 @@ public final class IZombieState {
         ZombieDefinition definition = zombieRegistry.requireMandatory(type);
         ZombieInstance zombie = new ZombieInstance(
                 ZombieSpec.fromDefinition(definition), x + 0.5, y);
+        // I, Zombie always advances toward the brains on the left. Make this
+        // explicit instead of depending on a constructor default shared by
+        // several other game modes.
+        zombie.setDirection(-1);
+        zombie.setState(ZombieInstance.State.MOVING);
+        zombie.putState("EATING", false);
+        zombie.putState("I_ZOMBIE_PLAYER", true);
         world.addSun(-price);
         world.addZombie(zombie);
         playerZombies.add(zombie);
@@ -251,6 +258,12 @@ public final class IZombieState {
             if (target == null) {
                 continue;
             }
+            plant.putState("LAST_ATTACK_AT",
+                    (context.getCurrentTick() + 1) / (double) TickContext.TICKS_PER_SECOND);
+            plant.putState("LAST_TARGET_X", target.getX());
+            plant.putState("LAST_TARGET_ROW", target.getRow());
+            plant.putState("LAST_PROJECTILE_COUNT", Math.max(1,
+                    definition.getDamageProfile().getProjectileCount()));
             target.takeDamage(damage);
             String statusSuffix = "";
             if (plant.getType() == PlantType.SNOW_PEA) {
@@ -267,7 +280,12 @@ public final class IZombieState {
         ZombieInstance nearest = null;
         for (ZombieInstance zombie : world.getZombieInstances()) {
             if (zombie.isDead() || zombie.getRow() != plant.getTileY()
-                    || zombie.getX() < plant.getTileX()) {
+                    || zombie.getX() < plant.getTileX()
+                    || zombie.getBooleanState("I_ZOMBIE_SUN_PRODUCER")) {
+                // Sun producers are economy bookkeeping, not battlefield
+                // targets. Otherwise shots are spent on the stationary unit
+                // behind a purchased zombie and the visible attacker appears
+                // immune to damage.
                 continue;
             }
             if (plant.getType() == PlantType.BONK_CHOY

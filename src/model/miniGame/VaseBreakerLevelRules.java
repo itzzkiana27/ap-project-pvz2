@@ -95,6 +95,15 @@ public final class VaseBreakerLevelRules {
         return zombieVases + gargantuarVases * 5;
     }
 
+    /** Plant rewards versus enemy releases; used to keep Vasebreaker fair. */
+    public int getPlantRewardVases() {
+        return packetVases + plantVases;
+    }
+
+    public int getEnemyVases() {
+        return zombieVases + gargantuarVases;
+    }
+
     public boolean isHarderThan(VaseBreakerLevelRules previous) {
         return previous != null
                 && level == previous.level + 1
