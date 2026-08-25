@@ -95,7 +95,7 @@ public final class ScoredGameZombieActorManager {
         double zombieX = zombie.getX();
         int column = Math.max(0, Math.min(8, (int) Math.floor(zombieX)));
         Rectangle cell = layout.cellBounds(row, column);
-        double fraction = zombieX - Math.floor(zombieX);
+        double fraction = zombieX - column;
         float screenX = cell.x + (float) fraction * cell.width;
 
         actor.setBounds(
