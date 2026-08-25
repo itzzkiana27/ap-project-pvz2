@@ -25,6 +25,7 @@ import java.util.Map;
 public final class PamZombieActor extends Actor {
     private static final float HIT_REACTION_SECONDS = 0.22f;
     private static final float PIANO_DAMAGE_SECONDS = 1.0f;
+    private static final double FINISH_LINE_WARNING_X = 1.35;
     private static final float GARGANTUAR_SMASH_RATE = 0.80f;
     private static final float ARCADE_CABINET_FRONT_OFFSET = 105f;
     private static final float BARREL_FRONT_OFFSET = 92f;
@@ -333,6 +334,21 @@ public final class PamZombieActor extends Actor {
         float tintR = actorColor.r;
         float tintG = actorColor.g;
         float tintB = actorColor.b;
+
+        // Phase 2 beauty: make a zombie that is about to cross the finish line
+        // visibly dangerous. Keep this as a presentation-only pulse and let
+        // stronger status colours (freeze, butter, poison, etc.) take priority.
+        boolean nearFinishLine = !zombie.isHypnotized()
+                && zombie.getDirection() < 0
+                && zombie.getX() > 0.0
+                && zombie.getX() <= FINISH_LINE_WARNING_X;
+        if (nearFinishLine) {
+            float dangerPulse = MathUtils.sin(stateTime * 6.0f) * 0.5f + 0.5f;
+            tintR = 1.00f;
+            tintG = 0.70f - 0.16f * dangerPulse;
+            tintB = 0.70f - 0.16f * dangerPulse;
+        }
+
         if (zombie.isFrozen()) {
             tintR = 0.58f;
             tintG = 0.84f;
