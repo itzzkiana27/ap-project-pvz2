@@ -163,8 +163,14 @@ public final class ZombieActorManager {
         Rectangle cell =
                 layout.cellBounds(row, column);
 
+        // Use the clamped render column as the origin, not floor(zombieX).
+        // For a right-moving hypnotized zombie that has passed the last lawn
+        // column, floor(zombieX) keeps increasing while `column` stays at 8.
+        // Subtracting floor(zombieX) therefore wraps the actor back to the
+        // start of the last cell every time x crosses an integer.  Keeping the
+        // clamped column as the origin lets the actor continue smoothly offscreen.
         double fraction =
-                zombieX - Math.floor(zombieX);
+                zombieX - column;
 
         float screenX =
                 cell.x
