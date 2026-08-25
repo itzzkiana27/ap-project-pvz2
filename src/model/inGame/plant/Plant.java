@@ -276,9 +276,16 @@ public class Plant implements PlantRenderable {
 
     @Override
     public void takeDamage(int amount) {
-        // این متد از قبل وجود داره؛ فقط باید override اضافه بشه
-        if (amount <= 0 || isDead()) return;
+        // This compatibility damage path is still used by a few gameplay systems.
+        // Keep the presentation signal in sync with receiveDamage().
+        if (amount <= 0 || isDead()) {
+            return;
+        }
+        int oldHp = hp;
         hp = Math.max(0, hp - amount);
+        if (hp < oldHp) {
+            markDamaged();
+        }
     }
 
     public void markAttacked() {
@@ -292,6 +299,10 @@ public class Plant implements PlantRenderable {
 
     public void markDamaged() {
         putState("LAST_DAMAGED_AT", ageSeconds);
+        putState(
+                "HIT_REACTION_SEQUENCE",
+                getState("HIT_REACTION_SEQUENCE", Integer.class, 0) + 1
+        );
     }
 
     public boolean isDamagedWithin(double windowSeconds) {

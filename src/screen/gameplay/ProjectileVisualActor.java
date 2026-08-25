@@ -4,7 +4,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -105,10 +104,12 @@ final class ProjectileVisualActor extends Actor {
         targetSize = Math.max(8f, size);
         targetX = centerX - targetSize * 0.5f;
         targetY = centerY - targetSize * 0.5f;
-        if (!initialized) {
-            initialized = true;
-            setBounds(targetX, targetY, targetSize, targetSize);
-        }
+        initialized = true;
+
+        // ProjectileActorManager now supplies a continuous render-sampled target
+        // every frame. Draw at that exact position instead of exponentially
+        // chasing it, which previously produced visible rubber-band motion.
+        setBounds(targetX, targetY, targetSize, targetSize);
     }
 
     void setExternallyDriven(boolean externallyDriven) {
@@ -119,16 +120,6 @@ final class ProjectileVisualActor extends Actor {
     public void act(float delta) {
         super.act(delta);
         stateTime += Math.max(0f, delta);
-        if (!initialized || externallyDriven) {
-            return;
-        }
-        float follow = 1f - (float) Math.exp(-24f * Math.max(0f, delta));
-        setBounds(
-                MathUtils.lerp(getX(), targetX, follow),
-                MathUtils.lerp(getY(), targetY, follow),
-                MathUtils.lerp(getWidth(), targetSize, follow),
-                MathUtils.lerp(getHeight(), targetSize, follow)
-        );
     }
 
     @Override

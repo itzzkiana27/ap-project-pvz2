@@ -17,6 +17,11 @@ import model.level.ChapterRules;
 import model.level.TileCoordinate;
 import model.sim.adventure.AdventureRuntimeState;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * Dedicated Dark Ages visual layer.
  *
@@ -65,6 +70,7 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
 
     private String lastSignature = "";
     private int previewWave = 1;
+    private final Map<String, Integer> graveHealthByCell = new HashMap<>();
 
     public BattlefieldDarkAgesStateLayer(
             BattlefieldTheme theme,
@@ -117,6 +123,7 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
                 clearChildren();
             }
             lastSignature = "OFF";
+            graveHealthByCell.clear();
             return;
         }
 
@@ -139,13 +146,25 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
         }
 
         // Physical graves above cursed ground, but still below future plant/zombie actors.
+        Set<String> liveGraves = new HashSet<>();
         for (int row = 0; row < BattlefieldLayout.ROWS; row++) {
             for (int column = 0; column < BattlefieldLayout.COLUMNS; column++) {
                 if (isGrave(engine, preview, row, column)) {
-                    addGrave(layout.cellBounds(row, column), payloadAt(engine, preview, row, column));
+                    String key = row + "," + column;
+                    int health = graveHealthAt(engine, preview, row, column);
+                    liveGraves.add(key);
+                    Integer previous = graveHealthByCell.put(key, health);
+                    boolean hit = previous != null && health < previous;
+                    addGrave(
+                            layout.cellBounds(row, column),
+                            payloadAt(engine, preview, row, column),
+                            health,
+                            hit
+                    );
                 }
             }
         }
+        graveHealthByCell.keySet().retainAll(liveGraves);
     }
 
     private void addAtmosphere() {
@@ -238,7 +257,12 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
         addActor(mote);
     }
 
-    private void addGrave(Rectangle cell, String payload) {
+    private void addGrave(
+            Rectangle cell,
+            String payload,
+            int health,
+            boolean hit
+    ) {
         Texture texture;
         Color glowColor;
         float widthScale;
@@ -261,11 +285,16 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
             heightScale = 1.06f;
         }
 
-        // The dedicated layer is now the sole Dark Ages grave renderer, so no
-        // rectangular cover plate is needed underneath the grave.
+        int stage = graveDamageStage(health);
+        float healthFactor = Math.max(0.35f, 1f - stage * 0.11f);
 
         Image glow = new Image(whiteTexture);
-        glow.setColor(glowColor);
+        glow.setColor(
+                glowColor.r,
+                glowColor.g,
+                glowColor.b,
+                glowColor.a * healthFactor
+        );
         glow.setBounds(
                 cell.x + cell.width * 0.25f,
                 cell.y + cell.height * 0.035f,
@@ -285,7 +314,56 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
                     width,
                     height
             );
+
+            // Persistent damage readability: each health band is a little duller
+            // and more cracked, independent of the short hit flash below.
+            Color stageColor = new Color(
+                    1f - stage * 0.055f,
+                    1f - stage * 0.070f,
+                    1f - stage * 0.080f,
+                    1f
+            );
+            grave.setColor(stageColor);
+            if (hit) {
+                grave.setColor(1f, 0.62f, 0.62f, 1f);
+                grave.addAction(Actions.color(stageColor, 0.18f));
+            }
             addActor(grave);
+            addGraveCracks(cell, stage);
+        }
+    }
+
+    private int graveDamageStage(int health) {
+        float ratio = Math.max(0f, Math.min(1f, health / 700f));
+        if (ratio > 0.80f) {
+            return 0;
+        }
+        if (ratio > 0.60f) {
+            return 1;
+        }
+        if (ratio > 0.40f) {
+            return 2;
+        }
+        if (ratio > 0.20f) {
+            return 3;
+        }
+        return 4;
+    }
+
+    private void addGraveCracks(Rectangle cell, int stage) {
+        for (int i = 0; i < stage; i++) {
+            Image crack = new Image(whiteTexture);
+            crack.setColor(0.13f, 0.08f, 0.16f, 0.46f + i * 0.07f);
+            float height = cell.height * (0.18f + i * 0.035f);
+            crack.setBounds(
+                    cell.x + cell.width * (0.43f + (i % 2) * 0.10f),
+                    cell.y + cell.height * (0.28f + (i % 3) * 0.10f),
+                    Math.max(1.6f, cell.width * 0.018f),
+                    height
+            );
+            crack.setOrigin(crack.getWidth() * 0.5f, crack.getHeight() * 0.5f);
+            crack.setRotation((i & 1) == 0 ? -22f : 24f);
+            addActor(crack);
         }
     }
 
@@ -334,6 +412,16 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
                 || tile.getTerrain() == TerrainType.DARK_AGES_GRAVESTONE;
     }
 
+    private int graveHealthAt(GameEngine engine, boolean preview, int row, int column) {
+        if (!preview && engine != null) {
+            Tile tile = engine.getGameMap().getTile(row, column);
+            if (tile.getObstacle() == ObstacleType.GRAVE) {
+                return tile.getObstacleHealth();
+            }
+        }
+        return 700;
+    }
+
     private String payloadAt(GameEngine engine, boolean preview, int row, int column) {
         if (preview) {
             int index = Math.max(0, previewWave - 1);
@@ -365,7 +453,8 @@ public final class BattlefieldDarkAgesStateLayer extends Group {
                 }
                 if (isGrave(engine, preview, row, column)) {
                     builder.append("|G").append(column).append(':').append(row)
-                            .append(':').append(payloadAt(engine, preview, row, column));
+                            .append(':').append(payloadAt(engine, preview, row, column))
+                            .append(':').append(graveHealthAt(engine, preview, row, column));
                 }
             }
         }

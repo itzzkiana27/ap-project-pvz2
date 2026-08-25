@@ -12,6 +12,8 @@ import java.util.Set;
 public class Projectile {
     private static final java.util.concurrent.atomic.AtomicInteger ID_COUNTER =
             new java.util.concurrent.atomic.AtomicInteger();
+    private static final double MAX_RENDER_AHEAD_SECONDS =
+            1.0 / GameEngine.TICKS_PER_SECOND;
 
     private final int id = ID_COUNTER.getAndIncrement();
     private final List<int[]> path = new java.util.ArrayList<>();
@@ -255,31 +257,58 @@ public class Projectile {
                 1.0 - flightRemaining / Math.max(0.05, flightDuration)));
     }
 
-    /** Model-derived x coordinate used by the renderer between discrete simulation ticks. */
+    /** Model-derived x coordinate at the last completed simulation tick. */
     public double getVisualX() {
+        return getVisualX(0.0);
+    }
+
+    /**
+     * Presentation-only sampling a fraction of a simulation tick ahead.
+     * No gameplay state is mutated: collisions and damage still happen solely in tick().
+     */
+    public double getVisualX(double renderAheadSeconds) {
+        double ahead = Math.max(0.0, Math.min(MAX_RENDER_AHEAD_SECONDS, renderAheadSeconds));
         if (type != ProjectileType.LOBBED && type != ProjectileType.HOMING) {
-            return x;
+            double distance = Math.min(remainingRange, speed * ahead);
+            return x + direction * distance;
         }
         double destination = target != null && !target.isDead() ? target.getX() : landingX;
-        double progress = getFlightProgress();
+        double progress = getFlightProgress(ahead);
         return spawnX + (destination - spawnX) * progress;
     }
 
     /** Fractional row coordinate for homing shots that can cross lanes. */
     public double getVisualRow() {
+        return getVisualRow(0.0);
+    }
+
+    public double getVisualRow(double renderAheadSeconds) {
         if (type != ProjectileType.HOMING || target == null || target.isDead()) {
             return row;
         }
-        double progress = getFlightProgress();
+        double progress = getFlightProgress(renderAheadSeconds);
         return spawnRow + (target.getRow() - spawnRow) * progress;
     }
 
     /** 0..1 arc height used by lobbed projectiles. */
     public double getVisualArc() {
+        return getVisualArc(0.0);
+    }
+
+    public double getVisualArc(double renderAheadSeconds) {
         if (type != ProjectileType.LOBBED) {
             return 0.0;
         }
-        return Math.sin(Math.PI * getFlightProgress());
+        return Math.sin(Math.PI * getFlightProgress(renderAheadSeconds));
+    }
+
+    private double getFlightProgress(double renderAheadSeconds) {
+        if (type != ProjectileType.LOBBED && type != ProjectileType.HOMING) {
+            return 1.0;
+        }
+        double ahead = Math.max(0.0, Math.min(MAX_RENDER_AHEAD_SECONDS, renderAheadSeconds));
+        return Math.max(0.0, Math.min(1.0,
+                1.0 - (flightRemaining - ahead) / Math.max(0.05, flightDuration)));
     }
 
     public int getDirection() {

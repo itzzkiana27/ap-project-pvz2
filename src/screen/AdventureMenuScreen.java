@@ -2,6 +2,7 @@ package screen;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -37,6 +38,8 @@ import model.inGame.GameSession;
 import model.level.Chapter;
 import model.level.Level;
 import model.user.User;
+import pvz.libpvz.pam.PamPlayer;
+import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 
 import java.util.LinkedHashMap;
@@ -62,6 +65,12 @@ public final class AdventureMenuScreen implements Screen {
     private static final String HUD_ASSET_ROOT = ADVENTURE_ASSET_ROOT + "hud/";
     private static final String MAIN_MENU_ASSET_ROOT = "ui/mainmenu/";
     private static final int CORE_LEVEL_COUNT = 3;
+    private static final String LEVEL_NODE_PAM =
+            "768/INITIAL/WORLDMAP/LEVEL_NODE/LEVEL_NODE.PAM";
+    private static final String LEVEL_NODE_MINIGAME_PAM =
+            "768/INITIAL/WORLDMAP/LEVEL_NODE_MINIGAME/LEVEL_NODE_MINIGAME.PAM";
+    private static final String LEVEL_NODE_GARGANTUAR_PAM =
+            "768/INITIAL/WORLDMAP/LEVEL_NODE_GARGANTUAR/LEVEL_NODE_GARGANTUAR.PAM";
 
     private final PvzGame game;
     private final GameMenuController gameController;
@@ -71,6 +80,9 @@ public final class AdventureMenuScreen implements Screen {
     private final Map<String, Texture> textures = new LinkedHashMap<>();
 
     private Texture pathTexture;
+    private TextureBank pamTextures;
+    private PamPlayer pamPlayer;
+    private boolean worldMapPamAvailable;
     private Stage stage;
     private Skin skin;
     private ToastManager toast;
@@ -92,8 +104,32 @@ public final class AdventureMenuScreen implements Screen {
         skin = PvzSkin.get();
         toast = new ToastManager(stage, skin);
         Gdx.input.setInputProcessor(stage);
+        initializeWorldMapPam();
         chapterCursor = furthestUnlockedChapterIndex(Store.getLoggedInUser());
         rebuild();
+    }
+
+    private void initializeWorldMapPam() {
+        try {
+            FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) {
+                assets = Gdx.files.local("pvz-asset-browser/pvz-assets");
+            }
+            if (!assets.exists()) {
+                worldMapPamAvailable = false;
+                return;
+            }
+            pamTextures = new TextureBank(PamAssetQuality.bestResolution(assets), assets);
+            pamPlayer = new PamPlayer(pamTextures, assets);
+            worldMapPamAvailable = true;
+        } catch (RuntimeException ex) {
+            worldMapPamAvailable = false;
+            Gdx.app.error(
+                    "AdventureMenuScreen",
+                    "Could not initialize PvZ2 world-map node rendering",
+                    ex
+            );
+        }
     }
 
     private void rebuild() {
@@ -565,8 +601,8 @@ public final class AdventureMenuScreen implements Screen {
     }
 
     /**
-     * Compact map node with a real world-map mini-platform behind the stage
-     * badge, so the icons feel closer to Figure 3 than plain floating caps.
+     * World-map node using the authentic PvZ2 LEVEL_NODE artwork as the badge,
+     * while preserving the chapter-specific floating platform beneath it.
      */
     private Table buildLevelNode(Level level) {
         User user = Store.getLoggedInUser();
@@ -590,24 +626,30 @@ public final class AdventureMenuScreen implements Screen {
         iconStack.add(shadowLayer);
 
         Table platformLayer = new Table();
-        Image platform = new Image(loadTexture(ADVENTURE_ASSET_ROOT + levelPlatformAsset(selectedWorld)));
+        Image platform = new Image(loadTexture(
+                ADVENTURE_ASSET_ROOT + levelPlatformAsset(selectedWorld)
+        ));
         platform.setScaling(Scaling.fit);
         if (!unlocked) {
             platform.setColor(0.68f, 0.70f, 0.74f, 0.68f);
         } else if (boss) {
-            platform.setColor(0.92f, 0.92f, 1f, 0.92f);
+            platform.setColor(0.96f, 0.96f, 1f, 0.98f);
         } else if (completed) {
             platform.setColor(1f, 1f, 1f, 0.98f);
         } else {
-            platform.setColor(1f, 1f, 1f, 0.90f);
+            platform.setColor(1f, 1f, 1f, 0.92f);
         }
-        platformLayer.add(platform).size(boss ? 138f : 126f, boss ? 98f : 88f).padTop(18f);
+        platformLayer.add(platform)
+                .size(boss ? 138f : 126f, boss ? 98f : 88f)
+                .padTop(18f);
         iconStack.add(platformLayer);
 
-        ImageButton button = levelButton(unlocked, completed, boss);
-        Table buttonLayer = new Table();
-        buttonLayer.add(button).size(boss ? 74f : 68f, boss ? 56f : 52f).padBottom(18f);
-        iconStack.add(buttonLayer);
+        Actor nodeArt = buildWorldMapNodeArt(level, unlocked, completed);
+        Table badgeLayer = new Table();
+        badgeLayer.add(nodeArt)
+                .size(boss ? 78f : 72f, boss ? 60f : 56f)
+                .padBottom(boss ? 16f : 18f);
+        iconStack.add(badgeLayer);
 
         Table numberOverlay = new Table();
         String numberText = boss ? "BOSS" : String.valueOf(level.getLevelNumber());
@@ -617,8 +659,20 @@ public final class AdventureMenuScreen implements Screen {
         } else if (completed) {
             number.setColor(Color.GOLD);
         }
-        numberOverlay.add(number).padBottom(17f);
+        numberOverlay.add(number).padBottom(boss ? 17f : 20f);
         iconStack.add(numberOverlay);
+
+        iconStack.setTouchable(Touchable.enabled);
+        iconStack.addListener(new ClickListener() {
+            @Override
+            public void clicked(
+                    com.badlogic.gdx.scenes.scene2d.InputEvent event,
+                    float x,
+                    float y
+            ) {
+                chooseLevel(level);
+            }
+        });
 
         node.add(iconStack).width(158f).height(114f).padBottom(-4f).row();
 
@@ -645,36 +699,47 @@ public final class AdventureMenuScreen implements Screen {
             status.setColor(0.85f, 0.94f, 1f, 1f);
         }
         node.add(status).width(148f).height(20f).padTop(-1f);
-
-        button.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                chooseLevel(level);
-            }
-        });
         return node;
     }
 
-    private ImageButton levelButton(boolean unlocked, boolean completed, boolean boss) {
-        String up;
-        String over;
-        if (!unlocked) {
-            up = ADVENTURE_ASSET_ROOT + "level_gray.png";
-            over = up;
-        } else if (completed) {
-            up = ADVENTURE_ASSET_ROOT + "level_blue.png";
-            over = ADVENTURE_ASSET_ROOT + "level_green.png";
-        } else if (boss) {
-            up = ADVENTURE_ASSET_ROOT + "level_blue.png";
-            over = ADVENTURE_ASSET_ROOT + "level_green.png";
-        } else {
-            up = ADVENTURE_ASSET_ROOT + "level_green.png";
-            over = ADVENTURE_ASSET_ROOT + "level_blue.png";
+    private Actor buildWorldMapNodeArt(Level level, boolean unlocked, boolean completed) {
+        if (!worldMapPamAvailable || pamPlayer == null) {
+            // Keep the menu usable if the extracted PvZ2 pack is unavailable.
+            Image fallback = new Image(loadTexture(
+                    ADVENTURE_ASSET_ROOT + fallbackLevelNodeAsset(unlocked, completed)
+            ));
+            fallback.setScaling(Scaling.fit);
+            return fallback;
         }
 
-        ImageButton button = imageButton(up, over);
-        button.getImageCell().size(boss ? 60f : 56f, boss ? 44f : 40f);
-        return button;
+        String pamPath;
+        if (level.isBossDeferred()) {
+            pamPath = LEVEL_NODE_GARGANTUAR_PAM;
+        } else if (level.getAdventureConfig() != null
+                && level.getAdventureConfig().getSpecialType() != null) {
+            pamPath = LEVEL_NODE_MINIGAME_PAM;
+        } else {
+            pamPath = LEVEL_NODE_PAM;
+        }
+
+        String clip = !unlocked ? "locked_idle" : (completed ? "finished" : "unlocked");
+        return new PamWorldMapNodeActor(pamPlayer, pamPath, clip);
+    }
+
+    private String fallbackLevelNodeAsset(boolean unlocked, boolean completed) {
+        if (!unlocked) {
+            return "level_gray.png";
+        }
+        return completed ? "level_blue.png" : "level_green.png";
+    }
+
+    private String levelPlatformAsset(GameWorld world) {
+        return switch (world) {
+            case ANCIENT_EGYPT -> "platforms/egypt_platform.png";
+            case FROSTBITE_CAVES -> "platforms/ice_platform.png";
+            case BIG_WAVE_BEACH -> "platforms/beach_platform.png";
+            case DARK_AGES -> "platforms/dark_platform.png";
+        };
     }
 
     private String shortLevelName(Level level) {
@@ -772,14 +837,6 @@ public final class AdventureMenuScreen implements Screen {
         return result;
     }
 
-    private String levelPlatformAsset(GameWorld world) {
-        return switch (world) {
-            case ANCIENT_EGYPT -> "platforms/egypt_platform.png";
-            case FROSTBITE_CAVES -> "platforms/ice_platform.png";
-            case BIG_WAVE_BEACH -> "platforms/beach_platform.png";
-            case DARK_AGES -> "platforms/dark_platform.png";
-        };
-    }
 
     private String worldAsset(GameWorld world) {
         return switch (world) {
@@ -834,6 +891,9 @@ public final class AdventureMenuScreen implements Screen {
     public void render(float delta) {
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
         stage.act(delta);
         stage.draw();
     }
@@ -859,6 +919,10 @@ public final class AdventureMenuScreen implements Screen {
         if (pathTexture != null) {
             pathTexture.dispose();
             pathTexture = null;
+        }
+        if (pamTextures != null) {
+            pamTextures.dispose();
+            pamTextures = null;
         }
     }
 }

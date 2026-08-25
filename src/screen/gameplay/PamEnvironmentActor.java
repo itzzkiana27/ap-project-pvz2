@@ -2,12 +2,16 @@ package screen.gameplay;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import pvz.libpvz.pam.PamPlayer;
 
 /** Scene2D wrapper for supplied non-plant PAM assets such as mowers and graves. */
 public final class PamEnvironmentActor extends Actor {
+    private static final float HIT_FLASH_SECONDS = 0.18f;
+    private static final float DAMAGE_REACTION_SECONDS = 0.18f;
+    private static final float DAMAGE_REACTION_COOLDOWN_SECONDS = 0.30f;
     private final PamPlayer player;
     private final String pamPath;
     private String clip;
@@ -22,6 +26,11 @@ public final class PamEnvironmentActor extends Actor {
     private float idleTimer;
     private boolean idleMode;
     private float timeScale = 1f;
+    private float hitFlashRemaining;
+    private float damageReactionRemaining;
+    private float damageReactionCooldown;
+    private int damageSequence;
+    private boolean damageSequenceInitialized;
 
     public PamEnvironmentActor(
             PamPlayer player,
@@ -82,10 +91,49 @@ public final class PamEnvironmentActor extends Actor {
         return clip;
     }
 
+
+    /**
+     * Starts a fresh plant-style reaction exactly once for every model damage event.
+     * Environment actors that only need a flash can keep using triggerHitFlash().
+     */
+    public void setDamageSequence(int sequence) {
+        if (!damageSequenceInitialized) {
+            damageSequenceInitialized = true;
+            damageSequence = sequence;
+            return;
+        }
+        if (sequence != damageSequence) {
+            damageSequence = sequence;
+            // Chewing damage can arrive every 0.1 s. Throttle only the visual
+            // restart so the reaction reads as deliberate bites instead of
+            // becoming a permanent glow while gameplay damage remains unchanged.
+            if (damageReactionCooldown <= 0f) {
+                damageReactionRemaining = DAMAGE_REACTION_SECONDS;
+                hitFlashRemaining = HIT_FLASH_SECONDS;
+                damageReactionCooldown = DAMAGE_REACTION_COOLDOWN_SECONDS;
+            }
+        }
+    }
+
+    /** Brief presentation-only damage cue. Does not alter the active PAM clip. */
+    public void triggerHitFlash() {
+        hitFlashRemaining = HIT_FLASH_SECONDS;
+    }
+
+    /** Keeps the cue alive while the model reports a very recent damage event. */
+    public void setHitFlash(boolean active) {
+        if (active) {
+            hitFlashRemaining = HIT_FLASH_SECONDS;
+        }
+    }
+
     @Override
     public void act(float delta) {
         super.act(delta);
         stateTime += delta * timeScale;
+        hitFlashRemaining = Math.max(0f, hitFlashRemaining - delta);
+        damageReactionRemaining = Math.max(0f, damageReactionRemaining - delta);
+        damageReactionCooldown = Math.max(0f, damageReactionCooldown - delta);
         if (idleMode && !idleClips.isEmpty()) {
             idleTimer += delta;
             if (idleTimer >= idleCycleSeconds) {
@@ -106,6 +154,18 @@ public final class PamEnvironmentActor extends Actor {
         }
         float centerX = getX() + getWidth() * 0.5f + xOffset;
         float centerY = getY() + getHeight() * 0.5f + yOffset;
+        float drawScaleX = scale;
+        float drawScaleY = scale;
+        if (damageReactionRemaining > 0f) {
+            float progress = 1f - damageReactionRemaining / DAMAGE_REACTION_SECONDS;
+            float pulse = (float) Math.sin(progress * Math.PI);
+            // A quick PVZ-like wobble/squash makes the bite reaction readable even
+            // when the plant artwork is already bright or the battlefield is busy.
+            centerX += (float) Math.sin(progress * Math.PI * 2.0) * 2.7f;
+            centerY -= pulse * 0.7f;
+            drawScaleX *= 1f + pulse * 0.022f;
+            drawScaleY *= 1f - pulse * 0.015f;
+        }
 
         /*
          * Scene2D shares one Batch across every actor. Tinted translucent overlays
@@ -115,15 +175,31 @@ public final class PamEnvironmentActor extends Actor {
          */
         Color originalBatchColor = new Color(batch.getColor());
         Color actorColor = getColor();
-        batch.setColor(
-                actorColor.r,
-                actorColor.g,
-                actorColor.b,
-                actorColor.a * parentAlpha
-        );
+        float actorAlpha = actorColor.a * parentAlpha;
+        batch.setColor(actorColor.r, actorColor.g, actorColor.b, actorAlpha);
         try {
             player.draw(batch, pamPath, clip, stateTime,
-                    centerX, centerY, scale, scale, true);
+                    centerX, centerY, drawScaleX, drawScaleY, true);
+
+            // Multiplying a normally white Batch tint cannot make a texture
+            // brighter. Draw a low-alpha additive copy instead: this produces
+            // an actual visible PVZ-style hit flash without a custom shader.
+            if (hitFlashRemaining > 0f) {
+                float strength = Math.min(1f, hitFlashRemaining / HIT_FLASH_SECONDS);
+                int oldSrc = batch.getBlendSrcFunc();
+                int oldDst = batch.getBlendDstFunc();
+                batch.flush();
+                try {
+                    batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                    float flashAlpha = damageReactionRemaining > 0f ? 0.27f : 0.42f;
+                    batch.setColor(1f, 1f, 1f, actorAlpha * flashAlpha * strength);
+                    player.draw(batch, pamPath, clip, stateTime,
+                            centerX, centerY, drawScaleX, drawScaleY, true);
+                    batch.flush();
+                } finally {
+                    batch.setBlendFunction(oldSrc, oldDst);
+                }
+            }
         } catch (RuntimeException exception) {
             // A missing optional asset should never take down the gameplay screen.
             failed = true;

@@ -36,15 +36,19 @@ public final class ProjectileActorManager implements Disposable {
     }
 
     public void sync(GameEngine engine) {
+        sync(engine, 0f);
+    }
+
+    public void sync(GameEngine engine, float renderAheadSeconds) {
         if (engine == null) {
             clear();
             return;
         }
-        syncProjectiles(engine);
+        syncProjectiles(engine, renderAheadSeconds);
         syncProjectileImpacts(engine);
     }
 
-    private void syncProjectiles(GameEngine engine) {
+    private void syncProjectiles(GameEngine engine, float renderAheadSeconds) {
         Set<Integer> liveIds = new HashSet<>();
         for (Projectile projectile : engine.getProjectiles()) {
             if (projectile == null || !projectile.isActive()) {
@@ -60,7 +64,7 @@ public final class ProjectileActorManager implements Disposable {
                     }
             );
             actor.updateStyle(projectile);
-            updatePosition(actor, projectile);
+            updatePosition(actor, projectile, renderAheadSeconds);
             actor.toFront();
         }
 
@@ -108,11 +112,20 @@ public final class ProjectileActorManager implements Disposable {
         visibleImpactIds.retainAll(liveImpactIds);
     }
 
-    private void updatePosition(ProjectileVisualActor actor, Projectile projectile) {
+    private void updatePosition(
+            ProjectileVisualActor actor,
+            Projectile projectile,
+            float renderAheadSeconds
+    ) {
         Rectangle board = layout.boardBounds();
-        float centerX = board.x + (float) projectile.getVisualX() * layout.cellWidth();
-        float centerY = rowCenter(projectile.getVisualRow()) + layout.cellHeight() * 0.10f;
-        centerY += (float) projectile.getVisualArc() * layout.cellHeight() * 1.35f;
+        float maxAhead = 1f / GameEngine.TICKS_PER_SECOND;
+        float ahead = Math.max(0f, Math.min(maxAhead, renderAheadSeconds));
+        float centerX = board.x
+                + (float) projectile.getVisualX(ahead) * layout.cellWidth();
+        float centerY = rowCenter(projectile.getVisualRow(ahead))
+                + layout.cellHeight() * 0.10f;
+        centerY += (float) projectile.getVisualArc(ahead)
+                * layout.cellHeight() * 1.35f;
 
         // Start at the shooter's head/muzzle rather than the tile centre.
         centerX += projectile.getDirection() * layout.cellWidth() * 0.08f;

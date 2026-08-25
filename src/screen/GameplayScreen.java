@@ -2262,6 +2262,12 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             }
             PamEnvironmentActor actor = entry.getValue();
             PlantType type = plant.getEffectiveType();
+
+            // Drive damage feedback from a monotonically increasing model signal.
+            // A time-window boolean can stay true across repeated bites and fail to
+            // restart an animation; the sequence guarantees one visible reaction per hit.
+            actor.setDamageSequence(plant.getState(
+                    "HIT_REACTION_SEQUENCE", Integer.class, 0));
             if (type == PlantType.GRAPESHOT) {
                 System.out.println("[GrapeshotAnim] attackingWithin(0.6)=" + plant.isAttackingWithin(0.6)
                         + " age=" + plant.getAgeSeconds());
@@ -2596,7 +2602,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             zombieActorManager.sync(displayEngine);
         }
         if (projectileActorManager != null && displayEngine != null) {
-            projectileActorManager.sync(displayEngine);
+            // The model advances at 10 Hz. The residual accumulator lets the
+            // presentation sample the projectile a fraction of a tick ahead so
+            // shots move continuously on every rendered frame without changing
+            // collision, damage, or simulation timing.
+            projectileActorManager.sync(displayEngine, tickAccumulator);
         }
 
         environmentLayer.sync(displayEngine, previewMode);

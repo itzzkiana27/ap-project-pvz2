@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Group;
+import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.utils.Scaling;
 import model.GameEngine;
@@ -16,7 +17,11 @@ import pvz.libpvz.pam.PamPlayer;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Frostbite entity-state visuals that must sit ABOVE plant/zombie actors.
@@ -42,6 +47,7 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
     private final FileHandle pamRoot;
 
     private String lastSignature = "";
+    private final Map<Long, Integer> frozenZombieHitSequences = new HashMap<>();
 
     public BattlefieldFrostbiteStateLayer(
             BattlefieldTheme theme,
@@ -66,6 +72,7 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
                 clearChildren();
             }
             lastSignature = "";
+            frozenZombieHitSequences.clear();
             return;
         }
 
@@ -78,7 +85,7 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
 
         if (preview || engine == null) {
             // Exact configured chapter preview: NORMAL@7.5:2.
-            addFrozenZombieBlock(2, 7.5, 600);
+            addFrozenZombieBlock(2, 7.5, 600, false);
             return;
         }
 
@@ -89,7 +96,11 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
             }
             Position pos = plant.getPosition();
             if (plant.getBooleanState("FROZEN")) {
-                addFrozenPlantFront(pos.getRow(), pos.getColumn());
+                addFrozenPlantFront(
+                        pos.getRow(),
+                        pos.getColumn(),
+                        plant.isDamagedWithin(0.20)
+                );
             } else {
                 int hits = plant.getState("ICE_HITS", Integer.class, 0);
                 if (hits > 0) {
@@ -100,23 +111,32 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
 
         // Only chapter-encased zombies get the opaque breakable block. Ordinary
         // temporary freeze effects keep the zombie visible with a readable frost cue.
+        Set<Long> liveFrozenZombieIds = new HashSet<>();
         for (Zombie zombie : engine.getZombies()) {
             if (zombie == null || zombie.isDead() || !zombie.isFrozen()) {
                 continue;
             }
+            liveFrozenZombieIds.add(zombie.getId());
+            int hitSequence = zombie.getIntState("HIT_REACTION_SEQUENCE", 0);
+            Integer previousSequence = frozenZombieHitSequences.put(
+                    zombie.getId(), hitSequence);
+            boolean hit = previousSequence != null && hitSequence > previousSequence;
+
             if (zombie.isEncasedInIce()) {
                 addFrozenZombieBlock(
                         zombie.getRow(),
                         zombie.getX(),
-                        zombie.getEncasingIceHealth()
+                        zombie.getEncasingIceHealth(),
+                        hit
                 );
             } else {
                 addTemporaryFrozenZombieCue(zombie.getRow(), zombie.getX());
             }
         }
+        frozenZombieHitSequences.keySet().retainAll(liveFrozenZombieIds);
     }
 
-    private void addFrozenPlantFront(int row, int column) {
+    private void addFrozenPlantFront(int row, int column, boolean hit) {
         if (!inside(row, column)) {
             return;
         }
@@ -129,6 +149,9 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
                     cell.width * 1.26f,
                     cell.height * 1.42f
             );
+            if (hit) {
+                ice.triggerHitFlash();
+            }
             addActor(ice);
         } else {
             addFallbackIce(cell, false);
@@ -260,7 +283,12 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
         }
     }
 
-    private void addFrozenZombieBlock(int row, double x, int iceHealth) {
+    private void addFrozenZombieBlock(
+            int row,
+            double x,
+            int iceHealth,
+            boolean hit
+    ) {
         if (row < 0 || row >= BattlefieldLayout.ROWS) {
             return;
         }
@@ -298,6 +326,10 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
             Image block = new Image(frozenZombieTexture);
             block.setScaling(Scaling.stretch);
             block.setBounds(drawX, drawY, width, height);
+            if (hit) {
+                block.setColor(1f, 0.62f, 0.62f, 1f);
+                block.addAction(Actions.color(Color.WHITE, 0.18f));
+            }
             addActor(block);
 
             // Keep the mandatory ice block intact, but make damage readable
@@ -333,6 +365,9 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
         }
         if (ice != null) {
             ice.setBounds(drawX, drawY, width, height);
+            if (hit) {
+                ice.triggerHitFlash();
+            }
             addActor(ice);
         } else {
             addFallbackIce(new Rectangle(drawX, drawY, width, height), true);
@@ -434,7 +469,12 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
                     .append(plant.getPosition().getRow()).append(',')
                     .append(plant.getPosition().getColumn()).append(',')
                     .append(plant.getBooleanState("FROZEN")).append(',')
-                    .append(plant.getState("ICE_HITS", Integer.class, 0));
+                    .append(plant.getState("ICE_HITS", Integer.class, 0)).append(',')
+                    .append(plant.getState(
+                            "LAST_DAMAGED_AT",
+                            Double.class,
+                            Double.NEGATIVE_INFINITY
+                    ));
         }
 
         List<Zombie> zombies = new ArrayList<>(engine.getZombies());
@@ -448,7 +488,8 @@ public final class BattlefieldFrostbiteStateLayer extends Group {
                     .append(zombie.getRow()).append(',')
                     .append(Math.round(zombie.getX() * 20.0) / 20.0).append(',')
                     .append(zombie.isEncasedInIce()).append(',')
-                    .append(zombie.getEncasingIceHealth());
+                    .append(zombie.getEncasingIceHealth()).append(',')
+                    .append(zombie.getIntState("HIT_REACTION_SEQUENCE", 0));
         }
         return builder.toString();
     }

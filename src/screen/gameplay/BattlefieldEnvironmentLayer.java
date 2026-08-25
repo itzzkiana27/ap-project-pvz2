@@ -22,6 +22,11 @@ import model.level.ChapterRules;
 import model.sim.adventure.AdventureRuntimeState;
 import pvz.libpvz.pam.PamPlayer;
 
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 /**
  * Environment-only battlefield renderer. It deliberately does not render plants,
  * zombies or projectiles so teammates can attach those actors to the entity layer.
@@ -61,6 +66,7 @@ public final class BattlefieldEnvironmentLayer extends Group {
     private final FileHandle pamRoot;
 
     private String lastSignature = "";
+    private final Map<String, Integer> graveHealthByCell = new HashMap<>();
 
     public BattlefieldEnvironmentLayer(
             BattlefieldTheme theme,
@@ -108,20 +114,34 @@ public final class BattlefieldEnvironmentLayer extends Group {
         addDarkAgesAtmosphere();
         addNightOpsAtmosphere(engine, preview);
 
+        Set<String> liveGraves = new HashSet<>();
         for (int row = 0; row < BattlefieldLayout.ROWS; row++) {
             for (int column = 0; column < BattlefieldLayout.COLUMNS; column++) {
                 TerrainType terrain = terrainAt(engine, preview, row, column);
                 ObstacleType obstacle = obstacleAt(engine, preview, row, column);
                 String payload = payloadAt(engine, preview, row, column);
+                int obstacleHealth = obstacleHealthAt(engine, preview, row, column);
+                boolean graveTerrain = terrain == TerrainType.GRAVESTONE
+                        || terrain == TerrainType.DARK_AGES_GRAVESTONE;
+                boolean grave = obstacle == ObstacleType.GRAVE || graveTerrain;
+                boolean graveHit = false;
+                if (grave) {
+                    String graveKey = row + "," + column;
+                    liveGraves.add(graveKey);
+                    Integer previousHealth = graveHealthByCell.put(graveKey, obstacleHealth);
+                    graveHit = previousHealth != null && obstacleHealth < previousHealth;
+                }
+
                 Rectangle cell = layout.cellBounds(row, column);
                 addTerrain(cell, terrain);
                 if (theme.world() == GameWorld.BIG_WAVE_BEACH
                         && isLowTideCoordinate(engine, preview, row, column)) {
                     addLowTideIdentityMarker(cell, terrain == TerrainType.WATER);
                 }
-                addObstacle(cell, terrain, obstacle, payload);
+                addObstacle(cell, terrain, obstacle, payload, obstacleHealth, graveHit);
             }
         }
+        graveHealthByCell.keySet().retainAll(liveGraves);
 
         addCurrentTideLine(engine, preview);
         addMaximumTideLine(engine, preview);
@@ -322,12 +342,14 @@ public final class BattlefieldEnvironmentLayer extends Group {
             Rectangle cell,
             TerrainType terrain,
             ObstacleType obstacle,
-            String payload
+            String payload,
+            int obstacleHealth,
+            boolean graveHit
     ) {
         boolean graveTerrain = terrain == TerrainType.GRAVESTONE
                 || terrain == TerrainType.DARK_AGES_GRAVESTONE;
         if (obstacle == ObstacleType.GRAVE || graveTerrain) {
-            addGrave(cell, payload);
+            addGrave(cell, payload, obstacleHealth, graveHit);
             return;
         }
         if (obstacle == ObstacleType.ICE) {
@@ -341,31 +363,43 @@ public final class BattlefieldEnvironmentLayer extends Group {
         }
     }
 
-    private void addGrave(Rectangle cell, String payload) {
+    private void addGrave(
+            Rectangle cell,
+            String payload,
+            int health,
+            boolean hit
+    ) {
         // Dark Ages graves are rendered by BattlefieldDarkAgesStateLayer.
-        // Avoid drawing a second grave/glow underneath the generated grave artwork.
         if (theme.world() == GameWorld.DARK_AGES) {
             return;
         }
 
-        String pam;
-        float scale;
-        if (theme.world() == GameWorld.DARK_AGES) {
-            if ("SUN_50".equals(payload)) {
-                pam = DARK_SUN_PAM;
-            } else if ("PLANT_FOOD".equals(payload)) {
-                pam = DARK_PLANT_FOOD_PAM;
-            } else {
-                pam = DARK_NOOP_PAM;
-            }
-            scale = 0.50f;
-        } else {
-            pam = EGYPT_GRAVE_PAM;
-            scale = 0.50f;
-        }
-        if (!addPam(cell, pam, "undamaged", scale, 0f, -2f)) {
+        PamEnvironmentActor grave = addPamActor(
+                cell, EGYPT_GRAVE_PAM, graveClip(health), 0.50f, 0f, -2f);
+        if (grave == null) {
             addFallbackBadge(cell, "GRAVE", new Color(0.32f, 0.26f, 0.22f, 0.72f));
+            return;
         }
+        if (hit) {
+            grave.triggerHitFlash();
+        }
+    }
+
+    private String graveClip(int health) {
+        float ratio = Math.max(0f, Math.min(1f, health / 700f));
+        if (ratio > 0.80f) {
+            return "undamaged";
+        }
+        if (ratio > 0.60f) {
+            return "damage1";
+        }
+        if (ratio > 0.40f) {
+            return "damage2";
+        }
+        if (ratio > 0.20f) {
+            return "damage3";
+        }
+        return "damage4";
     }
 
     private void addFallbackBadge(Rectangle cell, String text, Color color) {
@@ -389,8 +423,19 @@ public final class BattlefieldEnvironmentLayer extends Group {
             float xOffset,
             float yOffset
     ) {
+        return addPamActor(bounds, pamPath, clip, scale, xOffset, yOffset) != null;
+    }
+
+    private PamEnvironmentActor addPamActor(
+            Rectangle bounds,
+            String pamPath,
+            String clip,
+            float scale,
+            float xOffset,
+            float yOffset
+    ) {
         if (pamPlayer == null || pamRoot == null || pamPath == null) {
-            return false;
+            return null;
         }
         // pvz-asset-browser stores PAM files under IMAGES/768/..., but libPVZ
         // intentionally receives paths beginning at 768/... (the same convention
@@ -399,13 +444,13 @@ public final class BattlefieldEnvironmentLayer extends Group {
         FileHandle direct = pamRoot.child(pamPath);
         FileHandle imagesPath = pamRoot.child("IMAGES").child(pamPath);
         if (!direct.exists() && !imagesPath.exists()) {
-            return false;
+            return null;
         }
         PamEnvironmentActor actor = new PamEnvironmentActor(
                 pamPlayer, pamPath, clip, scale, xOffset, yOffset);
         actor.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
         addActor(actor);
-        return true;
+        return actor;
     }
 
     private void addMowers(GameEngine engine, boolean preview) {
@@ -816,6 +861,16 @@ public final class BattlefieldEnvironmentLayer extends Group {
         return ObstacleType.NONE;
     }
 
+    private int obstacleHealthAt(GameEngine engine, boolean preview, int row, int column) {
+        if (!preview && engine != null) {
+            Tile tile = engine.getGameMap().getTile(row, column);
+            if (tile.getObstacle() != ObstacleType.NONE) {
+                return tile.getObstacleHealth();
+            }
+        }
+        return 700;
+    }
+
     private String payloadAt(GameEngine engine, boolean preview, int row, int column) {
         if (!preview && engine != null) {
             Tile tile = engine.getGameMap().getTile(row, column);
@@ -877,6 +932,7 @@ public final class BattlefieldEnvironmentLayer extends Group {
                 builder.append(';').append(terrainAt(engine, preview, row, column));
                 builder.append(',').append(obstacleAt(engine, preview, row, column));
                 builder.append(',').append(payloadAt(engine, preview, row, column));
+                builder.append(',').append(obstacleHealthAt(engine, preview, row, column));
             }
         }
         return builder.toString();

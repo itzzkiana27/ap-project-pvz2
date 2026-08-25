@@ -1,6 +1,7 @@
 package screen.gameplay;
 
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -22,7 +23,7 @@ import java.util.Map;
  *  - draws the selected PAM.
  */
 public final class PamZombieActor extends Actor {
-    private static final float HIT_REACTION_SECONDS = 0.16f;
+    private static final float HIT_REACTION_SECONDS = 0.22f;
     private static final float PIANO_DAMAGE_SECONDS = 1.0f;
     private static final float GARGANTUAR_SMASH_RATE = 0.80f;
     private static final float ARCADE_CABINET_FRONT_OFFSET = 105f;
@@ -158,12 +159,12 @@ public final class PamZombieActor extends Actor {
 
         if (nextSequence != hitReactionSequence) {
             hitReactionSequence = nextSequence;
-            if (supportsHitReaction(zombie.getType())) {
-                hitReactionRemaining =
-                        zombie.getType() == ZombieType.PIANIST
-                                ? PIANO_DAMAGE_SECONDS
-                                : HIT_REACTION_SECONDS;
-            }
+            // Damage feedback is a presentation requirement for every zombie, not
+            // only the handful of types that have a dedicated damage clip.
+            hitReactionRemaining =
+                    zombie.getType() == ZombieType.PIANIST
+                            ? PIANO_DAMAGE_SECONDS
+                            : HIT_REACTION_SECONDS;
         }
 
         hitReactionRemaining = Math.max(
@@ -187,31 +188,6 @@ public final class PamZombieActor extends Actor {
             gargantuarSmashSequence = nextSequence;
             stateTime = 0f;
         }
-    }
-
-    private static boolean supportsHitReaction(ZombieType type) {
-        return type == ZombieType.IMP
-                || type == ZombieType.ALL_STAR
-                || type == ZombieType.ARCADE_ZOMBIE
-                || type == ZombieType.PARASOL_ZOMBIE
-                || type == ZombieType.TURQUOISE_ZOMBIE
-                || type == ZombieType.PROSPECTOR
-                || type == ZombieType.PIANIST
-                || type == ZombieType.NEWSPAPER_ZOMBIE
-                || type == ZombieType.BARREL_ROLLER
-                || type == ZombieType.RA_ZOMBIE
-                || type == ZombieType.EXPLORER
-                || type == ZombieType.TOMBRAISER
-                || type == ZombieType.DODO_RIDER
-                || type == ZombieType.HUNTER
-                || type == ZombieType.TROGLOBITE
-                || type == ZombieType.FISHERMAN
-                || type == ZombieType.SNORKEL
-                || type == ZombieType.OCTOPUS_ZOMBIE
-                || type == ZombieType.JESTER
-                || type == ZombieType.WIZARD
-                || type == ZombieType.KING
-                || type == ZombieType.DRAGON_IMP;
     }
 
     @Override
@@ -268,20 +244,24 @@ public final class PamZombieActor extends Actor {
         float centerY =
                 getY() + getHeight() * 0.5f + yOffset;
 
+        float hitScale = 1f;
         if (hitReactionRemaining > 0f
                 && zombie.getType() != ZombieType.PIANIST) {
             float progress =
                     1f - hitReactionRemaining
                             / HIT_REACTION_SECONDS;
-            centerX += MathUtils.sin(
-                    progress * MathUtils.PI * 4f
-            ) * 4f;
+            float pulse = MathUtils.sin(progress * MathUtils.PI);
+            // One clean recoil away from the zombie's walking direction reads as
+            // impact instead of the old small left/right jitter.
+            centerX -= zombie.getDirection() * pulse * 8.0f;
+            hitScale += pulse * 0.040f;
         }
 
         float horizontalScale =
                 zombie.getDirection() < 0
-                        ? scale
-                        : -scale;
+                        ? scale * hitScale
+                        : -scale * hitScale;
+        float verticalScale = scale * hitScale;
 
         Matrix4 originalTransform =
                 new Matrix4(
@@ -299,7 +279,7 @@ public final class PamZombieActor extends Actor {
 
         zombieTransform.scale(
                 horizontalScale,
-                scale,
+                verticalScale,
                 1f
         );
 
@@ -350,27 +330,47 @@ public final class PamZombieActor extends Actor {
          * uses STUNNED, so the warm yellow tint also makes a buttered zombie
          * immediately distinguishable after the butter splat lands.
          */
+        float tintR = actorColor.r;
+        float tintG = actorColor.g;
+        float tintB = actorColor.b;
         if (zombie.isFrozen()) {
-            batch.setColor(0.58f, 0.84f, 1.00f, actorAlpha);
+            tintR = 0.58f;
+            tintG = 0.84f;
+            tintB = 1.00f;
         } else if (zombie.isStunned()) {
-            batch.setColor(1.00f, 0.88f, 0.46f, actorAlpha);
+            tintR = 1.00f;
+            tintG = 0.88f;
+            tintB = 0.46f;
         } else if (zombie.isPoisoned()) {
-            batch.setColor(0.64f, 1.00f, 0.55f, actorAlpha);
+            tintR = 0.64f;
+            tintG = 1.00f;
+            tintB = 0.55f;
         } else if (zombie.isSlowed()) {
-            batch.setColor(0.72f, 0.91f, 1.00f, actorAlpha);
+            tintR = 0.72f;
+            tintG = 0.91f;
+            tintB = 1.00f;
         } else if (zombie.isHypnotized()) {
-            batch.setColor(0.82f, 0.67f, 1.00f, actorAlpha);
+            tintR = 0.82f;
+            tintG = 0.67f;
+            tintB = 1.00f;
         } else if (zombie.getBooleanState("GLOWING")) {
             float pulse = MathUtils.sin(stateTime * 7.0f) * 0.5f + 0.5f;
-            batch.setColor(
-                    1f,
-                    0.78f + 0.18f * pulse,
-                    0.30f + 0.24f * pulse,
-                    actorAlpha
-            );
-        } else {
-            batch.setColor(actorColor.r, actorColor.g, actorColor.b, actorAlpha);
+            tintR = 1f;
+            tintG = 0.78f + 0.18f * pulse;
+            tintB = 0.30f + 0.24f * pulse;
         }
+
+        // The existing lateral recoil already communicates a hit. Add a brief
+        // warm flash so damage is also readable when the zombie is stationary,
+        // frozen, stunned, or visually busy with armor/status effects.
+        float flashRemaining = hitReactionRemaining;
+        if (zombie.getType() == ZombieType.PIANIST) {
+            flashRemaining = Math.max(
+                    0f,
+                    hitReactionRemaining - (PIANO_DAMAGE_SECONDS - HIT_REACTION_SECONDS)
+            );
+        }
+        batch.setColor(tintR, tintG, tintB, actorAlpha);
 
         pamPlayer.draw(
                 batch,
@@ -384,6 +384,32 @@ public final class PamZombieActor extends Actor {
                         ? null
                         : partsVisibility
         );
+
+        if (flashRemaining > 0f) {
+            float strength = Math.min(1f, flashRemaining / HIT_REACTION_SECONDS);
+            int oldSrc = batch.getBlendSrcFunc();
+            int oldDst = batch.getBlendDstFunc();
+            batch.flush();
+            try {
+                batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+                batch.setColor(1f, 1f, 1f, actorAlpha * 0.52f * strength);
+                pamPlayer.draw(
+                        batch,
+                        animationInfo.getPath(),
+                        currentClip,
+                        stateTime,
+                        centerX,
+                        centerY,
+                        shouldLoopCurrentClip(),
+                        partsVisibility.isEmpty()
+                                ? null
+                                : partsVisibility
+                );
+                batch.flush();
+            } finally {
+                batch.setBlendFunction(oldSrc, oldDst);
+            }
+        }
 
         batch.setColor(originalBatchColor);
         batch.setTransformMatrix(
