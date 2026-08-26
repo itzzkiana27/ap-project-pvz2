@@ -1065,6 +1065,23 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
             return;
         }
 
+        int plantFoodSequence = plant.getState(
+                "PLANT_FOOD_SEQUENCE", Integer.class, 0);
+        boolean plantFoodRestarted = animation.setPlantFoodSequence(plantFoodSequence);
+        double plantFoodAt = plant.getState(
+                "LAST_PLANT_FOOD_AT", Double.class, Double.NEGATIVE_INFINITY);
+        PlantFoodAnimationCatalog.Step plantFoodStep = PlantFoodAnimationCatalog.stepAt(
+                plant.getType(), plant.getAgeSeconds() - plantFoodAt);
+        if (plantFoodStep != null) {
+            if (plantFoodRestarted) {
+                animation.restartClip(plantFoodStep.clip());
+            } else {
+                animation.setClip(plantFoodStep.clip());
+            }
+            animation.setTimeScale(1f);
+            return;
+        }
+
         double attackWindow = ProjectileAssetCatalog.attackWindowSeconds(plant.getType());
         if (plant.isAttackingWithin(Math.max(.35, attackWindow))) {
             animation.setClip(PlantAnimationCatalog.attackClipName(plant.getType()));

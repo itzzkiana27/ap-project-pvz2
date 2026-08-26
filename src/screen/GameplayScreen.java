@@ -2273,14 +2273,15 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                         + " age=" + plant.getAgeSeconds());
             }
 
-            if (type == PlantType.SWEET_POTATO) {
+            boolean plantFoodAnimating = applyPlantFoodAnimation(actor, plant, type);
+            if (!plantFoodAnimating && type == PlantType.SWEET_POTATO) {
                 String damageClip = PlantAnimationCatalog.clipName(type, PlantAnimationState.DAMAGE);
                 if (plant.isDamagedWithin(0.4)) {
                     actor.setClip(damageClip);
                 } else {
                     actor.resumeIdleCycle();
                 }
-            } else if (DEFENDER_DAMAGE_TYPES.contains(type)) {
+            } else if (!plantFoodAnimating && DEFENDER_DAMAGE_TYPES.contains(type)) {
                 double hpRatio = plant.getMaxHp() > 0
                         ? plant.getHp() / (double) plant.getMaxHp() : 1.0;
                 String damageClip = PlantAnimationCatalog.damageStageClip(type, hpRatio);
@@ -2289,23 +2290,23 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 } else {
                     actor.resumeIdleCycle();
                 }
-            } else if (MINE_TYPES.contains(type)) {
+            } else if (!plantFoodAnimating && MINE_TYPES.contains(type)) {
                 updateMineAnimation(actor, plant, type);
-            } else if (type == PlantType.CACTUS) {
+            } else if (!plantFoodAnimating && type == PlantType.CACTUS) {
                 updateCactusAnimation(actor, plant, key);
-            } else if (type == PlantType.BOWLING_BULB) {
+            } else if (!plantFoodAnimating && type == PlantType.BOWLING_BULB) {
                 updateBowlingBulbAnimation(actor, plant, key);
-            } else if (type == PlantType.CITRON) {
+            } else if (!plantFoodAnimating && type == PlantType.CITRON) {
                 updateCitronAnimation(actor, plant);
-            } else if (type == PlantType.SPLIT_PEA) {
+            } else if (!plantFoodAnimating && type == PlantType.SPLIT_PEA) {
                 updateSplitPeaAnimation(actor, plant);
-            } else if (type == PlantType.KERNEL_PULT) {
+            } else if (!plantFoodAnimating && type == PlantType.KERNEL_PULT) {
                 updateKernelPultAnimation(actor, plant);
-            } else if (MINT_TYPES.contains(type)) {
+            } else if (!plantFoodAnimating && MINT_TYPES.contains(type)) {
                 updateMintAnimation(actor, plant, type);
-            }else if (type == PlantType.GOLD_BLOOM) {
+            } else if (!plantFoodAnimating && type == PlantType.GOLD_BLOOM) {
                 updateGoldBloomAnimation(actor, plant);
-            } else {
+            } else if (!plantFoodAnimating) {
                 String attackClip = PlantAnimationCatalog.attackClipName(type);
                 double window = Math.max(
                         ATTACK_WINDOW_SECONDS.getOrDefault(type, 0.6),
@@ -2329,6 +2330,27 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 }
             }
         }
+    }
+
+    private boolean applyPlantFoodAnimation(
+            PamEnvironmentActor actor, Plant plant, PlantType type
+    ) {
+        int sequence = plant.getState("PLANT_FOOD_SEQUENCE", Integer.class, 0);
+        boolean restarted = actor.setPlantFoodSequence(sequence);
+        double activatedAt = plant.getState(
+                "LAST_PLANT_FOOD_AT", Double.class, Double.NEGATIVE_INFINITY);
+        PlantFoodAnimationCatalog.Step step = PlantFoodAnimationCatalog.stepAt(
+                type, plant.getAgeSeconds() - activatedAt);
+        if (step == null) {
+            return false;
+        }
+        if (restarted) {
+            actor.restartClip(step.clip());
+        } else {
+            actor.setClip(step.clip());
+        }
+        actor.setTimeScale(1f);
+        return true;
     }
 
     private void updateMintAnimation(PamEnvironmentActor actor, Plant plant, PlantType type) {

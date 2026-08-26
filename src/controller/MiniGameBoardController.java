@@ -208,6 +208,7 @@ public class MiniGameBoardController {
         }
 
         world.spendPlantFood();
+        plant.markPlantFoodUsed();
         if (isDefender(plant.getType())) {
             plant.restoreToFullHealth();
         } else if (plant.getSpec().getSunProductionAmount() > 0) {

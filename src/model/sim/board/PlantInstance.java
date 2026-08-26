@@ -56,6 +56,15 @@ public class PlantInstance implements PlantRenderable {
         return ageSeconds - lastAttackAt <= windowSeconds;
     }
 
+    /** Records one Plant Food activation for animation/render synchronization. */
+    public void markPlantFoodUsed() {
+        state.put("LAST_PLANT_FOOD_AT", ageSeconds);
+        state.put(
+                "PLANT_FOOD_SEQUENCE",
+                getState("PLANT_FOOD_SEQUENCE", Integer.class, 0) + 1
+        );
+    }
+
     public void markDamaged() {
         lastDamagedAt = ageSeconds;
         state.put("LAST_DAMAGED_AT", lastDamagedAt);

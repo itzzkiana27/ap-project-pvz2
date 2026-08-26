@@ -12,6 +12,7 @@ public final class PamEnvironmentActor extends Actor {
     private static final float HIT_FLASH_SECONDS = 0.18f;
     private static final float DAMAGE_REACTION_SECONDS = 0.18f;
     private static final float DAMAGE_REACTION_COOLDOWN_SECONDS = 0.30f;
+    private static final float PLANT_FOOD_PULSE_SECONDS = 0.55f;
     private final PamPlayer player;
     private final String pamPath;
     private String clip;
@@ -31,6 +32,9 @@ public final class PamEnvironmentActor extends Actor {
     private float damageReactionCooldown;
     private int damageSequence;
     private boolean damageSequenceInitialized;
+    private float plantFoodPulseRemaining;
+    private int plantFoodSequence;
+    private boolean plantFoodSequenceInitialized;
 
     public PamEnvironmentActor(
             PamPlayer player,
@@ -87,6 +91,17 @@ public final class PamEnvironmentActor extends Actor {
         }
     }
 
+    /** Restarts a one-shot clip even when it is already the active clip. */
+    public void restartClip(String clip) {
+        if (clip == null) {
+            return;
+        }
+        this.clip = clip;
+        this.stateTime = 0f;
+        this.failed = false;
+        this.idleMode = false;
+    }
+
     public String getClip() {
         return clip;
     }
@@ -115,6 +130,26 @@ public final class PamEnvironmentActor extends Actor {
         }
     }
 
+    /**
+     * Synchronizes a model-owned Plant Food activation.  The return value is
+     * true exactly once for a newly observed activation so callers can restart
+     * the first PAM clip.  The subtle scale/lift pulse is also the fallback
+     * plant animation for the few supplied PAMs without a dedicated food clip.
+     */
+    public boolean setPlantFoodSequence(int sequence) {
+        if (!plantFoodSequenceInitialized) {
+            plantFoodSequenceInitialized = true;
+            plantFoodSequence = sequence;
+            return false;
+        }
+        if (sequence == plantFoodSequence) {
+            return false;
+        }
+        plantFoodSequence = sequence;
+        plantFoodPulseRemaining = PLANT_FOOD_PULSE_SECONDS;
+        return true;
+    }
+
     /** Brief presentation-only damage cue. Does not alter the active PAM clip. */
     public void triggerHitFlash() {
         hitFlashRemaining = HIT_FLASH_SECONDS;
@@ -134,6 +169,7 @@ public final class PamEnvironmentActor extends Actor {
         hitFlashRemaining = Math.max(0f, hitFlashRemaining - delta);
         damageReactionRemaining = Math.max(0f, damageReactionRemaining - delta);
         damageReactionCooldown = Math.max(0f, damageReactionCooldown - delta);
+        plantFoodPulseRemaining = Math.max(0f, plantFoodPulseRemaining - delta);
         if (idleMode && !idleClips.isEmpty()) {
             idleTimer += delta;
             if (idleTimer >= idleCycleSeconds) {
@@ -165,6 +201,15 @@ public final class PamEnvironmentActor extends Actor {
             centerY -= pulse * 0.7f;
             drawScaleX *= 1f + pulse * 0.022f;
             drawScaleY *= 1f - pulse * 0.015f;
+        }
+        if (plantFoodPulseRemaining > 0f) {
+            float progress = 1f - plantFoodPulseRemaining / PLANT_FOOD_PULSE_SECONDS;
+            float pulse = (float) Math.sin(progress * Math.PI);
+            // Keep this gentler than damage feedback: Plant Food should read as a
+            // deliberate power-up, not as another hit/recoil reaction.
+            centerY += pulse * 1.1f;
+            drawScaleX *= 1f + pulse * 0.030f;
+            drawScaleY *= 1f + pulse * 0.030f;
         }
 
         /*

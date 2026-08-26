@@ -120,6 +120,13 @@ public class Plant implements PlantRenderable {
 
     public void usePlantFood(GameEngine engine) {
         if (!isDead()) {
+            // Presentation signal: gameplay renderers use this monotonic sequence
+            // plus the model clock to play the plant's own Plant Food PAM clips.
+            putState("LAST_PLANT_FOOD_AT", ageSeconds);
+            putState(
+                    "PLANT_FOOD_SEQUENCE",
+                    getState("PLANT_FOOD_SEQUENCE", Integer.class, 0) + 1
+            );
             behavior.onPlantFood(this, engine);
         }
     }

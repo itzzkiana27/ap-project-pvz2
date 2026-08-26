@@ -143,6 +143,24 @@ public final class SimulationPlantActorManager {
         if (!(visual instanceof PamEnvironmentActor animation)) {
             return;
         }
+
+        int plantFoodSequence = plant.getState(
+                "PLANT_FOOD_SEQUENCE", Integer.class, 0);
+        boolean plantFoodRestarted = animation.setPlantFoodSequence(plantFoodSequence);
+        double plantFoodAt = plant.getState(
+                "LAST_PLANT_FOOD_AT", Double.class, Double.NEGATIVE_INFINITY);
+        PlantFoodAnimationCatalog.Step plantFoodStep = PlantFoodAnimationCatalog.stepAt(
+                plant.getType(), plant.getAgeSeconds() - plantFoodAt);
+        if (plantFoodStep != null) {
+            if (plantFoodRestarted) {
+                animation.restartClip(plantFoodStep.clip());
+            } else {
+                animation.setClip(plantFoodStep.clip());
+            }
+            animation.setTimeScale(1f);
+            return;
+        }
+
         double attackAt = plant.getState(
                 "LAST_ATTACK_AT", Double.class, Double.NEGATIVE_INFINITY);
         double renderedAt = renderedAttacks.getOrDefault(
