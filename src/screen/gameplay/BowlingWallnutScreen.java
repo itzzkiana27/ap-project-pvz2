@@ -177,7 +177,8 @@ public final class BowlingWallnutScreen implements Screen,
                 loadTexture("ui/collection/selected.png"),
                 skin,
                 this::packetIcon,
-                this);
+                this,
+                pamTextures);
         stage.addActor(conveyorBelt.actor());
 
         interactionLayer = buildInteractionLayer();

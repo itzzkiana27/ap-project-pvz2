@@ -239,7 +239,8 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                 loadTexture("ui/collection/selected.png"),
                 skin,
                 this::plantTexture,
-                this);
+                this,
+                pamTextures);
         stage.addActor(packetBelt.actor());
         interactionLayer = buildInteractionLayer();
         stage.addActor(interactionLayer);

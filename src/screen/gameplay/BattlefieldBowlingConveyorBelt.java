@@ -13,9 +13,11 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Stack;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
+import pvz.libpvz.textures.TextureBank;
 import model.miniGame.BowlingPlantType;
 import model.miniGame.ConveyorPacket;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
 
@@ -49,6 +51,7 @@ public final class BattlefieldBowlingConveyorBelt {
     private final Group root = new Group();
     private final Group packetLayer = new Group();
     private final Label waitingLabel;
+    private final List<MovingBowlingCard> visualCards = new ArrayList<>();
     private String renderedSignature = "";
 
     public BattlefieldBowlingConveyorBelt(
@@ -58,6 +61,18 @@ public final class BattlefieldBowlingConveyorBelt {
             Skin skin,
             Function<BowlingPlantType, Texture> iconLoader,
             Handler handler
+    ) {
+        this(whiteTexture, readyTexture, selectedTexture, skin, iconLoader, handler, null);
+    }
+
+    public BattlefieldBowlingConveyorBelt(
+            Texture whiteTexture,
+            Texture readyTexture,
+            Texture selectedTexture,
+            Skin skin,
+            Function<BowlingPlantType, Texture> iconLoader,
+            Handler handler,
+            TextureBank textureBank
     ) {
         this.whiteTexture = whiteTexture;
         this.readyTexture = readyTexture;
@@ -72,16 +87,10 @@ public final class BattlefieldBowlingConveyorBelt {
         Image shadow = solid(new Color(0f, 0f, 0f, .52f));
         shadow.setBounds(4f, -4f, ROOT_WIDTH, ROOT_HEIGHT);
         root.addActor(shadow);
-        Image body = solid(new Color(.10f, .12f, .08f, .97f));
-        body.setBounds(0f, 0f, ROOT_WIDTH, ROOT_HEIGHT);
-        root.addActor(body);
 
-        Image leftRail = solid(new Color(.67f, .55f, .24f, 1f));
-        leftRail.setBounds(3f, 0f, 4f, ROOT_HEIGHT);
-        root.addActor(leftRail);
-        Image rightRail = solid(new Color(.67f, .55f, .24f, 1f));
-        rightRail.setBounds(ROOT_WIDTH - 7f, 0f, 4f, ROOT_HEIGHT);
-        root.addActor(rightRail);
+        AnimatedConveyorTrackActor track = new AnimatedConveyorTrackActor(whiteTexture, textureBank);
+        track.setBounds(0f, 0f, ROOT_WIDTH, ROOT_HEIGHT);
+        root.addActor(track);
 
         Label title = new Label("BOWLING", skin, "medium_outline");
         title.setAlignment(Align.center);
@@ -117,37 +126,77 @@ public final class BattlefieldBowlingConveyorBelt {
             return;
         }
         renderedSignature = signature;
-        packetLayer.clearChildren();
-        waitingLabel.setVisible(available.isEmpty());
-        if (available.isEmpty()) {
-            return;
+
+        visualCards.removeIf(card -> {
+            boolean keep = available.stream().anyMatch(packet -> packet.getId() == card.packetId);
+            if (!keep) {
+                card.remove();
+            }
+            return !keep;
+        });
+
+        for (ConveyorPacket packet : available) {
+            MovingBowlingCard card = visualCards.stream()
+                    .filter(existing -> existing.packetId == packet.getId())
+                    .findFirst().orElse(null);
+            if (card == null) {
+                card = buildCard(packet, packet.getId() == selectedPacketId);
+                card.setBounds(0f, packetLayer.getHeight() + 8f, CARD_WIDTH, CARD_HEIGHT);
+                packetLayer.addActor(card);
+                visualCards.add(card);
+            } else {
+                card.setSelected(packet.getId() == selectedPacketId);
+            }
         }
 
-        float height = Math.min(CARD_HEIGHT,
-                (packetLayer.getHeight() - CARD_GAP * Math.max(0, available.size() - 1))
-                        / available.size());
-        float y = packetLayer.getHeight() - height;
-        for (ConveyorPacket packet : available) {
-            Stack card = buildCard(packet, packet.getId() == selectedPacketId);
-            card.setBounds(0f, y, CARD_WIDTH, height);
-            packetLayer.addActor(card);
-            y -= height + CARD_GAP;
+        visualCards.sort((left, right) -> Integer.compare(
+                indexOfPacket(available, left.packetId),
+                indexOfPacket(available, right.packetId)));
+        waitingLabel.setVisible(visualCards.isEmpty());
+        layoutCards();
+    }
+
+    private int indexOfPacket(List<ConveyorPacket> packets, int packetId) {
+        for (int index = 0; index < packets.size(); index++) {
+            if (packets.get(index).getId() == packetId) {
+                return index;
+            }
+        }
+        return Integer.MAX_VALUE;
+    }
+
+    private void layoutCards() {
+        if (visualCards.isEmpty()) {
+            return;
+        }
+        float available = packetLayer.getHeight();
+        float spacing = visualCards.size() == 1 ? 0f
+                : Math.min(CARD_HEIGHT - 8f,
+                Math.max(24f, (available - CARD_HEIGHT) / (visualCards.size() - 1f)));
+        float y = 1f;
+        for (int index = 0; index < visualCards.size(); index++) {
+            MovingBowlingCard card = visualCards.get(index);
+            card.setTarget(index % 2 == 0 ? 0f : 1.5f, y);
+            card.toFront();
+            y += spacing;
         }
     }
 
-    private Stack buildCard(ConveyorPacket packet, boolean selected) {
-        Stack card = new Stack();
+    private MovingBowlingCard buildCard(ConveyorPacket packet, boolean selected) {
+        MovingBowlingCard card = new MovingBowlingCard(packet.getId());
         card.setTouchable(Touchable.enabled);
 
         Texture backgroundTexture = selected ? selectedTexture : readyTexture;
         if (backgroundTexture != null) {
             Image background = new Image(backgroundTexture);
             background.setScaling(Scaling.stretch);
+            card.setBackgroundImage(background);
             card.add(background);
         } else {
             Image background = solid(selected
                     ? new Color(.95f, .74f, .15f, 1f)
                     : new Color(.32f, .46f, .18f, 1f));
+            card.setBackgroundImage(background);
             card.add(background);
         }
 
@@ -206,6 +255,49 @@ public final class BattlefieldBowlingConveyorBelt {
             }
         });
         return card;
+    }
+
+    private final class MovingBowlingCard extends Stack {
+        private static final float MOVE_SPEED = 72f;
+        private final int packetId;
+        private float targetX;
+        private float targetY;
+        private Image backgroundImage;
+
+        MovingBowlingCard(int packetId) {
+            this.packetId = packetId;
+        }
+
+        void setBackgroundImage(Image image) {
+            backgroundImage = image;
+        }
+
+        void setSelected(boolean selected) {
+            if (backgroundImage != null && readyTexture != null) {
+                backgroundImage.setColor(Color.WHITE);
+                backgroundImage.setDrawable(new Image(
+                        selected ? selectedTexture : readyTexture).getDrawable());
+            }
+        }
+
+        void setTarget(float x, float y) {
+            targetX = x;
+            targetY = y;
+        }
+
+        @Override
+        public void act(float delta) {
+            super.act(delta);
+            float step = MOVE_SPEED * Math.max(0f, delta);
+            setPosition(approach(getX(), targetX, step), approach(getY(), targetY, step));
+        }
+
+        private float approach(float value, float target, float step) {
+            if (value < target) {
+                return Math.min(target, value + step);
+            }
+            return Math.max(target, value - step);
+        }
     }
 
     private String shortName(BowlingPlantType type) {

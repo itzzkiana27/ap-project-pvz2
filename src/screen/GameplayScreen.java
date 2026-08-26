@@ -1871,9 +1871,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         BattlefieldConveyorBelt belt = new BattlefieldConveyorBelt(
                 whiteTexture,
                 loadTexture("ui/collection/ready.png"),
+                loadTexture("ui/collection/selected.png"),
                 skin,
                 this::loadPlantIcon,
-                this
+                this,
+                pamTextures
         );
         belt.sync(liveEngine.getAdventureState());
         return belt;
