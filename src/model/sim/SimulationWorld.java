@@ -1,5 +1,6 @@
 package model.sim;
 
+import model.sim.projectile.ScoredProjectile;
 import model.sim.sun.Sun;
 import model.sim.sun.SunProducer;
 import model.enums.PlantType;
@@ -57,6 +58,8 @@ public class SimulationWorld implements MowerState {
     private int zombieKillCount;
     private int producedSunTotal;
     private int plantLossCount;
+    private final List<ScoredProjectile> projectiles = new ArrayList<>();
+
 
     public SimulationWorld() {
         this(DEFAULT_ROWS, DEFAULT_COLUMNS);
@@ -67,6 +70,14 @@ public class SimulationWorld implements MowerState {
         this.columns = columns;
         this.board = new Board(rows, columns, TerrainType.NORMAL_EGYPT);
         this.lawnMowerUsed = new boolean[rows];
+    }
+
+    public List<ScoredProjectile> getProjectiles() {
+        return projectiles;
+    }
+
+    public void addProjectile(ScoredProjectile projectile) {
+        projectiles.add(projectile);
     }
 
     public Board getBoard() {

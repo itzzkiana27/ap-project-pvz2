@@ -13,6 +13,7 @@ import model.sim.SimulationWorld;
 import model.sim.TickContext;
 import model.sim.board.DefaultPlantSpecSource;
 import model.sim.board.PlantInstance;
+import model.sim.projectile.ScoredProjectile;
 import model.sim.zombie.ZombieCombatSystem;
 import model.sim.zombie.ZombieInstance;
 import model.sim.zombie.ZombieSpec;
@@ -47,6 +48,8 @@ public final class ScoredGameSession {
     private int deathsThisTick;
     private State state = State.READY;
     private boolean settled;
+    private static final double PROJECTILE_SPEED_TILES_PER_SECOND = 20.0;
+
 
     public ScoredGameSession(User user, LocalDate date, RandomSource random, PlantSelection chosenSelection) {
         if (user == null || user.getUsername() == null || date == null || random == null) {
@@ -126,6 +129,7 @@ public final class ScoredGameSession {
         simulation.register(this::spawnAndAttack);
         simulation.register(new ZombieSpecialSystem());
         simulation.register(new ZombieCombatSystem());
+        simulation.register(this::advanceProjectiles);
         simulation.register(this::scoreAndEvaluate);
         state = State.RUNNING;
         result.setStatus(true);
@@ -235,6 +239,7 @@ public final class ScoredGameSession {
                 plant.advanceAge(1.0 / TickContext.TICKS_PER_SECOND); // NEW
             }
         }
+        List<ZombieInstance> zombieInstances = context.getWorld().getZombieInstances();
         for (PlantInstance plant : livePlants) {
             long ready = nextAttack.getOrDefault(plant, 0L);
             if (tick < ready) continue;
@@ -243,21 +248,83 @@ public final class ScoredGameSession {
             nextAttack.put(plant, tick + interval);
             int damage = Math.max(0, definition.getDamage());
             if (damage <= 0) continue;
-            List<ZombieInstance> targets = targetsFor(plant, context.getWorld().getZombieInstances());
-            if (!targets.isEmpty()) {
+
+            // Fire a real projectile per row instead of applying damage instantly;
+            // advanceProjectiles() resolves the hit once it actually arrives.
+            boolean firedAny = false;
+            for (int row : rowsFor(plant)) {
+                if (nearestZombieAhead(plant, row, zombieInstances) == null) continue;
+                firedAny = true;
+                double muzzleX = plant.getTileX() + 1.0;
+                context.getWorld().addProjectile(new ScoredProjectile(
+                        plant.getType(), row, muzzleX, PROJECTILE_SPEED_TILES_PER_SECOND, damage));
+            }
+            if (firedAny) {
                 plant.markAttacked(); // NEW — only fires when there's actually a target, matching real behavior
             }
-            int killedByShot = 0;
-            for (ZombieInstance zombie : targets) {
-                if (zombie.isDead()) continue;
-                zombie.takeDamage(damage);
-                if (zombie.isDead()) {
-                    killedByShot++;
-                    scoreDeath(zombie, tick);
-                }
-            }
-            score.recordProjectileKillCount(killedByShot);
         }
+    }
+
+    private List<Integer> rowsFor(PlantInstance plant) {
+        List<Integer> rows = new ArrayList<>();
+        rows.add(plant.getTileY());
+        if (plant.getType() == PlantType.THREEPEATER) {
+            if (plant.getTileY() > 0) rows.add(plant.getTileY() - 1);
+            if (plant.getTileY() < 4) rows.add(plant.getTileY() + 1);
+        }
+        return rows;
+    }
+
+    private ZombieInstance nearestZombieAhead(PlantInstance plant, int row, List<ZombieInstance> candidates) {
+        ZombieInstance nearest = null;
+        for (ZombieInstance zombie : candidates) {
+            if (zombie.isDead() || zombie.getRow() != row || zombie.getX() < plant.getTileX()) continue;
+            if (nearest == null || zombie.getX() < nearest.getX()) nearest = zombie;
+        }
+        return nearest;
+    }
+
+    /**
+     * Advances every in-flight projectile and resolves it against the first
+     * zombie it reaches in its row — not a locked target, so a projectile whose
+     * original target died to something else will simply hit whatever's next
+     * in the lane, or fly off-board and disappear if the lane is now empty.
+     */
+    private void advanceProjectiles(TickContext context) {
+        double deltaSeconds = 1.0 / TickContext.TICKS_PER_SECOND;
+        List<ScoredProjectile> projectiles = context.getWorld().getProjectiles();
+        List<ZombieInstance> zombieInstances = context.getWorld().getZombieInstances();
+        long tick = context.getCurrentTick() + 1;
+
+        for (ScoredProjectile projectile : projectiles) {
+            if (!projectile.isActive()) continue;
+            projectile.advance(deltaSeconds);
+
+            ZombieInstance hit = firstZombieReached(projectile, zombieInstances);
+            if (hit != null) {
+                hit.takeDamage(projectile.getDamage());
+                projectile.deactivate();
+                if (hit.isDead()) {
+                    scoreDeath(hit, tick);
+                    score.recordProjectileKillCount(1);
+                }
+                continue;
+            }
+            if (projectile.getX() > context.getWorld().getColumns()) {
+                projectile.deactivate();
+            }
+        }
+        projectiles.removeIf(p -> !p.isActive());
+    }
+
+    private ZombieInstance firstZombieReached(ScoredProjectile projectile, List<ZombieInstance> candidates) {
+        ZombieInstance nearest = null;
+        for (ZombieInstance zombie : candidates) {
+            if (zombie.isDead() || zombie.getRow() != projectile.getRow()) continue;
+            if (zombie.getX() > projectile.getX()) continue; // not reached yet
+            if (nearest == null || zombie.getX() < nearest.getX()) nearest = zombie;
+        }
+        return nearest;
     }
 
     private List<ZombieInstance> targetsFor(PlantInstance plant, List<ZombieInstance> candidates) {

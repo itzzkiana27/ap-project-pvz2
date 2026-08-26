@@ -99,6 +99,7 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private BattlefieldSeedBank seedBank;
     private ScoredGameZombieActorManager zombieActorManager;
+    private ScoredGameProjectileActorManager projectileActorManager;
 
     private final Map<String, PamEnvironmentActor> placedPlantActors = new LinkedHashMap<>();
     private final Map<String, PlantType> placedPlantTypes = new LinkedHashMap<>();
@@ -207,6 +208,10 @@ public final class ScoredGameBoardScreen implements Screen {
                 layout,
                 pamPlayer
         )
+                : null;
+
+        projectileActorManager = pamPlayer != null
+                ? new ScoredGameProjectileActorManager(entityLayer, layout, pamPlayer, pamTextures)
                 : null;
 
         /* ---------- INTERACTION ---------- */
@@ -606,6 +611,11 @@ public final class ScoredGameBoardScreen implements Screen {
                         ? List.of() : simulation.getWorld().getZombieInstances());
             }
 
+            if (projectileActorManager != null) {
+                projectileActorManager.sync(simulation == null
+                        ? List.of() : simulation.getWorld().getProjectiles());
+            }
+
             if (lawnMowerAnimationLayer != null) {
                 lawnMowerAnimationLayer.sync(
                         simulation == null ? null : simulation.getWorld(), false);
@@ -658,9 +668,10 @@ public final class ScoredGameBoardScreen implements Screen {
         Result<List<String>> advanced = scoredGameController.advance(ticks);
         if (advanced.getStatus() && !advanced.getData().isEmpty()) {
             String last = advanced.getData().get(advanced.getData().size() - 1);
-            checkForMiowPointAward(last);
             showAction(ScoredGameAward.stripAwardMarker(last));
         }
+        // The marker lives on the Result's own message, not in the per-tick data list.
+        checkForMiowPointAward(advanced.getMessage());
     }
 
     // ---------- Plant lifecycle (mirrors GameplayScreen) ----------
@@ -1210,6 +1221,11 @@ public final class ScoredGameBoardScreen implements Screen {
         if (darkTintTexture != null) {
             darkTintTexture.dispose();
             darkTintTexture = null;
+        }
+
+        if (projectileActorManager != null) {
+            projectileActorManager.dispose();
+            projectileActorManager = null;
         }
     }
 }

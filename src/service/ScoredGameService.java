@@ -15,12 +15,16 @@ import util.SeededRandomSource;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Owns the current scored-game attempt and persists only the user's best result. */
 public final class ScoredGameService {
     private final UserService users;
     private final Clock clock;
+    private final Map<ScoredGameSession, Integer> lastAwardedScore = new IdentityHashMap<>();
+
 
     public ScoredGameService(UserService users, Clock clock) {
         if (users == null || clock == null) {
@@ -84,10 +88,8 @@ public final class ScoredGameService {
                 combined.addAll(advanced.getData());
             }
             nuked.setData(combined);
-            if (settleIfTerminal(user, session)) {
-                nuked.appendToMessage(
-                        ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
-            }
+            checkAndAppendPointsAward(session, nuked);
+            settleIfTerminal(user, session);
         }
         return nuked;
     }
@@ -97,9 +99,9 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<List<String>> advanced = session.advance(ticks);
-        if (advanced.getStatus() && settleIfTerminal(user, session)) {
-            advanced.appendToMessage(
-                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+        if (advanced.getStatus()) {
+            checkAndAppendPointsAward(session, advanced);
+            settleIfTerminal(user, session); // still persists a new all-time best, no longer gates the notification
         }
         return advanced;
     }
@@ -109,9 +111,9 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<String> planted = session.plant(type, x, y);
-        if (planted.getStatus() && settleIfTerminal(user, session)) {
-            planted.appendToMessage(
-                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
+        if (planted.getStatus()) {
+            checkAndAppendPointsAward(session, planted);
+            settleIfTerminal(user, session);
         }
         return planted;
     }
@@ -138,10 +140,8 @@ public final class ScoredGameService {
         ScoredGameSession session = ownedRunning(user, result);
         if (session == null) return result;
         Result<String> forfeited = session.forfeit();
-        if (settleIfTerminal(user, session)) {
-            forfeited.appendToMessage(
-                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + session.getScore().total());
-        }
+        checkAndAppendPointsAward(session, forfeited);
+        settleIfTerminal(user, session);
         return forfeited;
     }
 
@@ -180,14 +180,11 @@ public final class ScoredGameService {
         return true;
     }
 
-    /**
-     * Settles a terminal session and reports whether that settlement set a
-     * new MiowPoint record, so callers can surface an award notification.
-     */
     private boolean settleIfTerminal(User user, ScoredGameSession session) {
         if (!session.isTerminal() || !session.markSettled()) {
             return false;
         }
+        lastAwardedScore.remove(session); // cleanup, session object is done
         return recordHighestScore(user, session.getScore().total());
     }
 
@@ -237,5 +234,15 @@ public final class ScoredGameService {
         result.setStatus(true);
         result.setData(session.getSimulation());
         return result;
+    }
+
+    private void checkAndAppendPointsAward(ScoredGameSession session, Result<?> result) {
+        int current = session.getScore().total();
+        int previous = lastAwardedScore.getOrDefault(session, 0);
+        if (current > previous) {
+            lastAwardedScore.put(session, current);
+            result.appendToMessage(
+                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + (current - previous));
+        }
     }
 }

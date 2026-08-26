@@ -4,14 +4,13 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
 import pvz.libpvz.pam.PamPlayer;
+
 public final class MiowPointAwardLayer extends Group {
 
     private static final String PAM_PATH =
@@ -20,6 +19,10 @@ public final class MiowPointAwardLayer extends Group {
     private static final float ENTER_SECONDS = 1.0f;
     private static final float IDLE_SECONDS = 1.0f;
     private static final float HIT_SECONDS = 0.6f;
+
+    // How long consecutive clips overlap while crossfading, so one stage
+    // never hard-cuts into the next.
+    private static final float CROSSFADE_SECONDS = 0.25f;
 
     private static final float ACTOR_SIZE = 200f;
     private static final float SCALE = 0.62f;
@@ -56,9 +59,9 @@ public final class MiowPointAwardLayer extends Group {
     }
 
     /**
-     * Plays:
-     *
-     * enter -> idle -> hit3 -> MiowPoints
+     * Kicks off the full sequence automatically:
+     * enter -> idle -> hit3 -> points -> hidden.
+     * No input is required at any stage; each step advances on its own timer.
      */
     public void award(int amount) {
         pendingAmount = amount;
@@ -72,6 +75,8 @@ public final class MiowPointAwardLayer extends Group {
         Actor enter = spawnClip("enter");
 
         if (enter != null) {
+            enter.getColor().a = 0f;
+            enter.addAction(Actions.fadeIn(CROSSFADE_SECONDS));
             addActor(enter);
         }
 
@@ -86,14 +91,8 @@ public final class MiowPointAwardLayer extends Group {
             return;
         }
 
-        clearChildren();
         state = State.IDLE;
-
-        Actor idle = spawnClip("idle");
-
-        if (idle != null) {
-            addActor(idle);
-        }
+        crossfadeTo("idle");
 
         addAction(Actions.sequence(
                 Actions.delay(IDLE_SECONDS),
@@ -106,19 +105,37 @@ public final class MiowPointAwardLayer extends Group {
             return;
         }
 
-        clearChildren();
         state = State.HIT;
-
-        Actor hit = spawnClip("hit3");
-
-        if (hit != null) {
-            addActor(hit);
-        }
+        crossfadeTo("hit3");
 
         addAction(Actions.sequence(
                 Actions.delay(HIT_SECONDS),
                 Actions.run(this::revealPoints)
         ));
+    }
+
+    /**
+     * Fades out whatever clip actor is currently showing while fading in
+     * the next one, instead of swapping instantly, so the transition
+     * between animation stages reads as one continuous motion.
+     */
+    private void crossfadeTo(String clip) {
+        for (Actor existing : getChildren().items) {
+            if (existing != null) {
+                existing.addAction(Actions.sequence(
+                        Actions.fadeOut(CROSSFADE_SECONDS),
+                        Actions.removeActor()
+                ));
+            }
+        }
+
+        Actor next = spawnClip(clip);
+
+        if (next != null) {
+            next.getColor().a = 0f;
+            next.addAction(Actions.fadeIn(CROSSFADE_SECONDS));
+            addActor(next);
+        }
     }
 
     private void revealPoints() {
