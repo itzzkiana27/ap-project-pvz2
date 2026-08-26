@@ -6,6 +6,7 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.Group;
 import model.enums.ZombieType;
 import model.inGame.zombie.Zombie;
 import model.inGame.zombie.ZombieArmorPart;
@@ -25,6 +26,7 @@ import java.util.Map;
 public final class PamZombieActor extends Actor {
     private static final float HIT_REACTION_SECONDS = 0.22f;
     private static final float PIANO_DAMAGE_SECONDS = 1.0f;
+    private static final float FALLBACK_DEATH_SECONDS = 0.68f;
     private static final double FINISH_LINE_WARNING_X = 1.35;
     private static final float GARGANTUAR_SMASH_RATE = 0.80f;
     private static final float ARCADE_CABINET_FRONT_OFFSET = 105f;
@@ -68,10 +70,13 @@ public final class PamZombieActor extends Actor {
 
     private boolean visibilityBuilt;
     private int damageVisibilitySignature = Integer.MIN_VALUE;
+    private final Map<String, Integer> previousArmorHealth = new HashMap<>();
+    private int previousBodyDamageStage;
     private int hitReactionSequence;
     private int gargantuarSmashSequence;
     private float hitReactionRemaining;
     private boolean deathAnimationStarted;
+    private boolean deathUsesDedicatedClip;
     private float deathAnimationDuration;
 
     public PamZombieActor(
@@ -87,6 +92,7 @@ public final class PamZombieActor extends Actor {
                 zombie.getIntState("HIT_REACTION_SEQUENCE", 0);
         this.gargantuarSmashSequence =
                 zombie.getIntState("GARGANTUAR_SMASH_SEQUENCE", 0);
+        initializeDetachedPartTracking();
     }
 
     public PamZombieActor(
@@ -119,6 +125,7 @@ public final class PamZombieActor extends Actor {
         }
 
         updateHitReaction(delta);
+        syncDetachedDamageParts();
         synchronizeGargantuarSmash();
 
         int nextDamageSignature = damageVisibilitySignature();
@@ -258,11 +265,27 @@ public final class PamZombieActor extends Actor {
             hitScale += pulse * 0.040f;
         }
 
+        float deathRotation = 0f;
+        float deathScaleX = 1f;
+        float deathScaleY = 1f;
+        if (deathAnimationStarted && !deathUsesDedicatedClip) {
+            // A handful of PAMs do not expose a die/death clip. Do not leave
+            // those zombies standing in an idle pose after reaching zero HP:
+            // give them a short presentation-only collapse while the manager
+            // waits for removal. Dedicated PvZ2 death clips remain untouched.
+            float progress = deathProgress();
+            float fall = MathUtils.sin(progress * MathUtils.PI * 0.5f);
+            centerY -= 12f * fall;
+            deathRotation = -zombie.getDirection() * 11f * fall;
+            deathScaleX += 0.06f * fall;
+            deathScaleY -= 0.16f * fall;
+        }
+
         float horizontalScale =
                 zombie.getDirection() < 0
-                        ? scale * hitScale
-                        : -scale * hitScale;
-        float verticalScale = scale * hitScale;
+                        ? scale * hitScale * deathScaleX
+                        : -scale * hitScale * deathScaleX;
+        float verticalScale = scale * hitScale * deathScaleY;
 
         Matrix4 originalTransform =
                 new Matrix4(
@@ -277,6 +300,12 @@ public final class PamZombieActor extends Actor {
                 centerY,
                 0f
         );
+
+        if (deathRotation != 0f) {
+            zombieTransform.rotate(
+                    0f, 0f, 1f, deathRotation
+            );
+        }
 
         zombieTransform.scale(
                 horizontalScale,
@@ -320,7 +349,7 @@ public final class PamZombieActor extends Actor {
          */
         Color originalBatchColor = new Color(batch.getColor());
         Color actorColor = getColor();
-        float actorAlpha = actorColor.a * parentAlpha;
+        float actorAlpha = actorColor.a * parentAlpha * deathOpacity();
 
         /*
          * Phase 2 requires active zombie effects to be visually obvious; a
@@ -442,6 +471,33 @@ public final class PamZombieActor extends Actor {
                 || !zombie.getBooleanState("EATING")
                 || currentClip == null
                 || !currentClip.toLowerCase().contains("smash");
+    }
+
+    private float deathProgress() {
+        if (!deathAnimationStarted || deathAnimationDuration <= 0f) {
+            return 0f;
+        }
+        return MathUtils.clamp(
+                stateTime / deathAnimationDuration,
+                0f,
+                1f
+        );
+    }
+
+    private float deathOpacity() {
+        if (!deathAnimationStarted) {
+            return 1f;
+        }
+
+        float progress = deathProgress();
+        // Keep authentic die clips fully readable almost to their final frame.
+        // Fallback collapses start fading a little earlier so their removal is
+        // still smooth instead of popping away.
+        float fadeStart = deathUsesDedicatedClip ? 0.90f : 0.62f;
+        if (progress <= fadeStart) {
+            return 1f;
+        }
+        return 1f - (progress - fadeStart) / (1f - fadeStart);
     }
 
     private void drawArcadeCabinet(
@@ -645,6 +701,348 @@ public final class PamZombieActor extends Actor {
                             + partsVisibility
             );
         }
+    }
+
+    /**
+     * Presentation-only history used to turn the existing armor/body damage
+     * stages into the PvZ-style detached-part effects required by Phase 2.
+     * Gameplay health, armor absorption, and death handling remain untouched.
+     */
+    private void initializeDetachedPartTracking() {
+        previousArmorHealth.clear();
+        if (zombie == null) {
+            previousBodyDamageStage = 0;
+            return;
+        }
+
+        for (ZombieArmorPart part : zombie.getArmorParts()) {
+            previousArmorHealth.put(
+                    normalize(part.getName()),
+                    part.getHealth()
+            );
+        }
+        previousBodyDamageStage = bodyDamageStage();
+    }
+
+    private void syncDetachedDamageParts() {
+        if (zombie == null || animationInfo == null || pamPlayer == null) {
+            return;
+        }
+
+        for (ZombieArmorPart part : zombie.getArmorParts()) {
+            String key = normalize(part.getName());
+            Integer previous = previousArmorHealth.get(key);
+            int current = part.getHealth();
+
+            if (previous != null && previous > 0 && current <= 0) {
+                spawnBrokenArmor(part.getName());
+            }
+
+            previousArmorHealth.put(key, current);
+        }
+
+        int currentBodyStage = bodyDamageStage();
+        if (!zombie.isDead()
+                && previousBodyDamageStage < 1
+                && currentBodyStage >= 1) {
+            spawnDetachedParticlePart(
+                    "particle_arm",
+                    0.72f,
+                    28f,
+                    28f,
+                    24f,
+                    250f
+            );
+        }
+        previousBodyDamageStage = currentBodyStage;
+    }
+
+    private void spawnBrokenArmor(String armorName) {
+        ZombieType type = zombie.getType();
+
+        if (type == ZombieType.CONEHEAD) {
+            spawnDetachedCurrentPart(
+                    "zombie_armor_cone_damage_02",
+                    0.82f, 38f, 36f, 28f, 300f
+            );
+            return;
+        }
+
+        if (type == ZombieType.BUCKETHEAD) {
+            spawnDetachedCurrentPart(
+                    "zombie_armor_bucket_damage_02",
+                    0.88f, 42f, 42f, 30f, 330f
+            );
+            return;
+        }
+
+        if ((type == ZombieType.KNIGHT)
+                || (type == ZombieType.NORMAL
+                && zombie.getBooleanState("KING_PROMOTED"))) {
+            // Knight armor is visually made of a crown/helmet plus shoulder armor.
+            spawnDetachedCurrentPart(
+                    "zombie_armor_crown_damage_02",
+                    0.90f, 42f, 44f, 30f, 320f
+            );
+            spawnDetachedCurrentPart(
+                    "zombie_shoulder_armor_damage_02",
+                    0.78f, 30f, 28f, 24f, -250f
+            );
+            return;
+        }
+
+        if (type == ZombieType.BLOCKHEAD) {
+            spawnDetachedCurrentPart(
+                    "zombie_roman_helmet_damage_02",
+                    0.92f, 44f, 44f, 32f, 340f
+            );
+            return;
+        }
+
+        if ((type == ZombieType.NEWSPAPER_ZOMBIE
+                || type == ZombieType.NEWSPAPER)
+                && "NEWSPAPER".equals(normalize(armorName))) {
+            spawnDetachedCurrentPart(
+                    "_zombie_newspaper_dmg2",
+                    0.76f, 36f, 30f, 24f, 210f
+            );
+        }
+    }
+
+    private void spawnDetachedCurrentPart(
+            String wantedPart,
+            float duration,
+            float horizontalTravel,
+            float arcHeight,
+            float fallDistance,
+            float spinDegrees
+    ) {
+        String part = findPartName(wantedPart, false);
+        if (part == null || currentClip == null) {
+            return;
+        }
+
+        spawnDetachedPart(
+                currentClip,
+                stateTime,
+                part,
+                duration,
+                horizontalTravel,
+                arcHeight,
+                fallDistance,
+                spinDegrees
+        );
+    }
+
+    private void spawnDetachedParticlePart(
+            String wantedPrefix,
+            float duration,
+            float horizontalTravel,
+            float arcHeight,
+            float fallDistance,
+            float spinDegrees
+    ) {
+        String particlesClip = firstExactClip("particles");
+        if (particlesClip == null) {
+            return;
+        }
+
+        String part = findPartName(wantedPrefix, true);
+        if (part == null) {
+            return;
+        }
+
+        spawnDetachedPart(
+                particlesClip,
+                0f,
+                part,
+                duration,
+                horizontalTravel,
+                arcHeight,
+                fallDistance,
+                spinDegrees
+        );
+    }
+
+    private void spawnDetachedDeathHead() {
+        String particlesClip = firstExactClip("particles");
+        if (particlesClip == null) {
+            return;
+        }
+
+        String part = findPartName("particle_head", true);
+        if (part == null) {
+            // Gargantuars and a few themed PAMs name the same authored part
+            // Head_Particle rather than particle_head. Match both tokens so we
+            // still use their real PvZ2 head art instead of a substitute.
+            part = findPartNameContaining("head", "particle");
+        }
+        if (part == null) {
+            return;
+        }
+
+        float duration = 0.92f;
+        float horizontalTravel = 36f;
+        float arcHeight = 44f;
+        float fallDistance = 40f;
+        float spinDegrees = 320f;
+
+        if (zombie.getType() == ZombieType.GARGANTUAR) {
+            duration = 1.08f;
+            horizontalTravel = 48f;
+            arcHeight = 54f;
+            fallDistance = 48f;
+            spinDegrees = 250f;
+        } else if (zombie.getType() == ZombieType.IMP
+                || zombie.getType() == ZombieType.DRAGON_IMP) {
+            duration = 0.76f;
+            horizontalTravel = 30f;
+            arcHeight = 36f;
+            fallDistance = 34f;
+            spinDegrees = 380f;
+        }
+
+        spawnDetachedPart(
+                particlesClip,
+                0f,
+                part,
+                duration,
+                horizontalTravel,
+                arcHeight,
+                fallDistance,
+                spinDegrees
+        );
+    }
+
+    private void spawnDetachedPart(
+            String clip,
+            float clipTime,
+            String part,
+            float duration,
+            float horizontalTravel,
+            float arcHeight,
+            float fallDistance,
+            float spinDegrees
+    ) {
+        Group parent = getParent();
+        if (parent == null) {
+            return;
+        }
+
+        float centerX = getX() + getWidth() * 0.5f + xOffset;
+        float centerY = getY() + getHeight() * 0.5f + yOffset;
+
+        PamDetachedZombiePartActor detached =
+                new PamDetachedZombiePartActor(
+                        pamPlayer,
+                        animationInfo.getPath(),
+                        clip,
+                        clipTime,
+                        part,
+                        centerX,
+                        centerY,
+                        scale,
+                        zombie.getDirection(),
+                        duration,
+                        horizontalTravel,
+                        arcHeight,
+                        fallDistance,
+                        spinDegrees
+                );
+        parent.addActor(detached);
+    }
+
+    private String firstExactClip(String wanted) {
+        if (wanted == null || animationInfo == null) {
+            return null;
+        }
+        for (String clip : animationInfo.getClips()) {
+            if (wanted.equalsIgnoreCase(clip)) {
+                return clip;
+            }
+        }
+        return null;
+    }
+
+    private String findPartName(String wanted, boolean prefix) {
+        if (wanted == null || animationInfo == null || pamPlayer == null) {
+            return null;
+        }
+        PamPlayer.AnimationPart root =
+                pamPlayer.getParts(animationInfo.getPath());
+        return findPartName(root, wanted, prefix);
+    }
+
+    private String findPartName(
+            PamPlayer.AnimationPart part,
+            String wanted,
+            boolean prefix
+    ) {
+        if (part == null) {
+            return null;
+        }
+
+        String actual = part.name == null ? "" : part.name;
+        boolean matches = prefix
+                ? normalize(actual).startsWith(normalize(wanted))
+                : normalizeSymbol(actual).equals(normalize(wanted));
+        if (matches) {
+            return part.name;
+        }
+
+        if (part.children != null) {
+            for (PamPlayer.AnimationPart child : part.children) {
+                String match = findPartName(child, wanted, prefix);
+                if (match != null) {
+                    return match;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String findPartNameContaining(String... wantedTokens) {
+        if (wantedTokens == null
+                || wantedTokens.length == 0
+                || animationInfo == null
+                || pamPlayer == null) {
+            return null;
+        }
+        return findPartNameContaining(
+                pamPlayer.getParts(animationInfo.getPath()),
+                wantedTokens
+        );
+    }
+
+    private String findPartNameContaining(
+            PamPlayer.AnimationPart part,
+            String... wantedTokens
+    ) {
+        if (part == null) {
+            return null;
+        }
+
+        String actual = normalizeSymbol(part.name);
+        boolean matches = !actual.isEmpty();
+        for (String token : wantedTokens) {
+            if (!actual.contains(normalize(token))) {
+                matches = false;
+                break;
+            }
+        }
+        if (matches) {
+            return part.name;
+        }
+
+        if (part.children != null) {
+            for (PamPlayer.AnimationPart child : part.children) {
+                String match = findPartNameContaining(child, wantedTokens);
+                if (match != null) {
+                    return match;
+                }
+            }
+        }
+        return null;
     }
 
     private int damageVisibilitySignature() {
@@ -1767,13 +2165,29 @@ public final class PamZombieActor extends Actor {
         currentClip = chooseClip();
         stateTime = 0f;
 
-        deathAnimationDuration =
+        deathUsesDedicatedClip = isDedicatedDeathClip(currentClip);
+        float authoredDuration =
                 currentClip == null
                         ? 0f
                         : pamPlayer.clipDurationSeconds(
                                 animationInfo.getPath(),
                                 currentClip
                         );
+        deathAnimationDuration =
+                deathUsesDedicatedClip && authoredDuration > 0.05f
+                        ? authoredDuration
+                        : FALLBACK_DEATH_SECONDS;
+
+        // The PAMs expose their detached head in the one-frame "particles"
+        // clip. Launch that authored part once, alongside (not instead of) the
+        // zombie's real die animation.
+        spawnDetachedDeathHead();
+    }
+
+    private boolean isDedicatedDeathClip(String clip) {
+        String normalized = normalize(clip);
+        return normalized.startsWith("DIE")
+                || normalized.contains("DEATH");
     }
 
     public boolean isDeathAnimationComplete() {
