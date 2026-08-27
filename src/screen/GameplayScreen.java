@@ -2788,6 +2788,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 updateCitronAnimation(actor, plant);
             } else if (!plantFoodAnimating && type == PlantType.SPLIT_PEA) {
                 updateSplitPeaAnimation(actor, plant);
+            } else if (!plantFoodAnimating && type == PlantType.BONK_CHOY) {
+                updateBonkChoyAnimation(actor, plant);
             } else if (!plantFoodAnimating && type == PlantType.KERNEL_PULT) {
                 updateKernelPultAnimation(actor, plant);
             } else if (!plantFoodAnimating && MINT_TYPES.contains(type)) {
@@ -3150,6 +3152,22 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             return;
         }
         actor.setClip(PlantAnimationCatalog.clipName(PlantType.CITRON, PlantAnimationState.IDLE2));
+    }
+
+
+    private void updateBonkChoyAnimation(PamEnvironmentActor actor, Plant plant) {
+        // Bonk Choy's supplied PAM has five real punch clips: attack..attack5.
+        // Cycling them keeps the 0.25 s melee cadence readable instead of
+        // repeatedly restarting exactly the same first punch pose.
+        if (!plant.isAttackingWithin(0.28)) {
+            actor.resumeIdleCycle();
+            actor.setTimeScale(1f);
+            return;
+        }
+        int variant = Math.max(1, Math.min(5,
+                plant.getState("BONK_CHOY_ATTACK_VARIANT", Integer.class, 1)));
+        actor.setClip(variant == 1 ? "attack" : "attack" + variant);
+        actor.setTimeScale(1.15f);
     }
 
     private void updateKernelPultAnimation(PamEnvironmentActor actor, Plant plant) {
