@@ -167,6 +167,14 @@ public final class ZombieSpecialSystem implements SimulationSystem {
     }
 
     private void ra(ZombieInstance zombie, TickContext context) {
+        int visualTicks = zombie.getIntState("RA_STEAL_VISUAL_TICKS", 0);
+        if (visualTicks > 0) {
+            zombie.putState("RA_STEAL_VISUAL_TICKS", visualTicks - 1);
+            zombie.putState("STEALING_SUN", true);
+        } else {
+            zombie.putState("STEALING_SUN", false);
+        }
+
         int ticks = zombie.getIntState("RA_TICKS", 0) + 1;
         zombie.putState("RA_TICKS", ticks);
         if (ticks % TickContext.TICKS_PER_SECOND != 0) {
@@ -188,6 +196,13 @@ public final class ZombieSpecialSystem implements SimulationSystem {
             context.getWorld().getSuns().remove(target);
             zombie.putState("RA_STOLEN_SUN",
                     zombie.getIntState("RA_STOLEN_SUN", 0) + target.getValue());
+            zombie.putState("RA_STEAL_VISUAL_TICKS", 15);
+            zombie.putState("STEALING_SUN", true);
+            zombie.putState(
+                    "RA_STEAL_SEQUENCE",
+                    zombie.getIntState("RA_STEAL_SEQUENCE", 0) + 1
+            );
+            context.emit("Ra Zombie stole " + target.getValue() + " sun.");
         }
     }
 

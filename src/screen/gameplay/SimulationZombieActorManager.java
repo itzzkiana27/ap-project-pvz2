@@ -28,6 +28,9 @@ public final class SimulationZombieActorManager {
             "STEALING", "TORCH_LIT", "DYNAMITE_LIT", "SPINNING",
             "BARREL_BROKEN", "REVERSED", "SPECIAL_ANIMATION_LOCK"
     };
+    private static final String[] INTEGER_STATES = {
+            "RA_STEAL_SEQUENCE"
+    };
 
     private final Group entityLayer;
     private final BattlefieldLayout layout;
@@ -114,6 +117,12 @@ public final class SimulationZombieActorManager {
         visual.model.putState("EATING", source.getState() == ZombieInstance.State.EATING);
         for (String key : BOOLEAN_STATES) {
             visual.model.putState(key, source.getBooleanState(key));
+        }
+        for (String key : INTEGER_STATES) {
+            visual.model.putState(
+                    key,
+                    source.getIntState(key, 0)
+            );
         }
 
         int combinedHealth = source.getHp() + source.getArmorHealth();

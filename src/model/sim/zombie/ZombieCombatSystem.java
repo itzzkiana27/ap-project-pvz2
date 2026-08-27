@@ -2,6 +2,7 @@ package model.sim.zombie;
 
 import model.enums.PlantType;
 import model.enums.ZombieType;
+import model.inGame.zombie.ZombieArmorPart;
 import model.sim.GameOutcome;
 import model.sim.SimulationSystem;
 import model.sim.SimulationWorld;
@@ -144,16 +145,24 @@ public class ZombieCombatSystem implements SimulationSystem {
             context.emit("Wizard transformed " + plant.getType() + " into a cat.");
             return;
         }
+        boolean troglobiteRam = type == ZombieType.TROGLOBITE
+                && zombie.hasActiveArmor("groundIce");
         boolean ram = type == ZombieType.ARCADE_ZOMBIE
                 && zombie.hasActiveArmor("arcadeMachine")
-                || type == ZombieType.TROGLOBITE
-                && zombie.hasActiveArmor("groundIce");
+                || troglobiteRam;
         boolean instant = ram || type == ZombieType.GARGANTUAR
                 || type == ZombieType.PIANIST
                 || type == ZombieType.EXPLORER && zombie.getBooleanState("TORCH_LIT")
                 || type == ZombieType.ALL_STAR && zombie.getBooleanState("CHARGING");
         if (instant) {
             plant.takeDamage(Integer.MAX_VALUE);
+            if (troglobiteRam) {
+                ZombieArmorPart groundIce = zombie.findArmorPart("groundIce");
+                if (groundIce != null) {
+                    groundIce.remove();
+                }
+                context.emit("Troglobite's ice shattered on impact.");
+            }
             if (type == ZombieType.ALL_STAR) {
                 zombie.putState("CHARGING", false);
                 zombie.putState("POST_CHARGE", true);

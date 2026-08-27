@@ -29,9 +29,10 @@ public final class PamZombieActor extends Actor {
     private static final float FALLBACK_DEATH_SECONDS = 0.68f;
     private static final double FINISH_LINE_WARNING_X = 1.35;
     private static final float GARGANTUAR_SMASH_RATE = 0.80f;
-    private static final float ARCADE_CABINET_FRONT_OFFSET = 105f;
-    private static final float BARREL_FRONT_OFFSET = 92f;
-    private static final float TROGLOBITE_ICE_FRONT_OFFSET = 102f;
+    private static final float RA_STEAL_ANIMATION_HOLD_SECONDS = 1.15f;
+    private static final float ARCADE_CABINET_FRONT_OFFSET = 115f;
+    private static final float BARREL_FRONT_OFFSET = 12f;
+    private static final float TROGLOBITE_ICE_FRONT_OFFSET = 112f;
     private static final String ARCADE_CABINET_PAM =
             "768/FULL/EFFECTS/80S_ARCADE_CABINET/"
                     + "80S_ARCADE_CABINET.PAM";
@@ -63,8 +64,6 @@ public final class PamZombieActor extends Actor {
             new HashMap<>();
     private final Map<String, Boolean> arcadeCabinetVisibility =
             new HashMap<>();
-    private final Map<String, Boolean> troglobiteIceVisibility =
-            new HashMap<>();
     private final Map<String, Boolean> barrelVisibility =
             new HashMap<>();
 
@@ -74,6 +73,8 @@ public final class PamZombieActor extends Actor {
     private int previousBodyDamageStage;
     private int hitReactionSequence;
     private int gargantuarSmashSequence;
+    private int raStealSequence;
+    private float raStealAnimationRemaining;
     private float hitReactionRemaining;
     private boolean deathAnimationStarted;
     private boolean deathUsesDedicatedClip;
@@ -92,6 +93,8 @@ public final class PamZombieActor extends Actor {
                 zombie.getIntState("HIT_REACTION_SEQUENCE", 0);
         this.gargantuarSmashSequence =
                 zombie.getIntState("GARGANTUAR_SMASH_SEQUENCE", 0);
+        this.raStealSequence =
+                zombie.getIntState("RA_STEAL_SEQUENCE", 0);
         initializeDetachedPartTracking();
     }
 
@@ -127,6 +130,7 @@ public final class PamZombieActor extends Actor {
         updateHitReaction(delta);
         syncDetachedDamageParts();
         synchronizeGargantuarSmash();
+        synchronizeRaStealAnimation(delta);
 
         int nextDamageSignature = damageVisibilitySignature();
         if (nextDamageSignature != damageVisibilitySignature) {
@@ -195,6 +199,33 @@ public final class PamZombieActor extends Actor {
         if (nextSequence != gargantuarSmashSequence) {
             gargantuarSmashSequence = nextSequence;
             stateTime = 0f;
+        }
+    }
+
+    private void synchronizeRaStealAnimation(float delta) {
+        if (zombie.getType() != ZombieType.RA_ZOMBIE) {
+            return;
+        }
+
+        int nextSequence =
+                zombie.getIntState("RA_STEAL_SEQUENCE", 0);
+        if (nextSequence != raStealSequence) {
+            raStealSequence = nextSequence;
+            raStealAnimationRemaining = RA_STEAL_ANIMATION_HOLD_SECONDS;
+            stateTime = 0f;
+        }
+
+        if (zombie.getBooleanState("STEALING_SUN")
+                || zombie.getBooleanState("STEALING")) {
+            raStealAnimationRemaining = Math.max(
+                    raStealAnimationRemaining,
+                    0.35f
+            );
+        } else {
+            raStealAnimationRemaining = Math.max(
+                    0f,
+                    raStealAnimationRemaining - Math.max(0f, delta)
+            );
         }
     }
 
@@ -582,33 +613,8 @@ public final class PamZombieActor extends Actor {
                 stateTime,
                 centerX - TROGLOBITE_ICE_FRONT_OFFSET,
                 centerY,
-                true,
-                buildTroglobiteIceVisibility(ice)
+                true
         );
-    }
-
-    private Map<String, Boolean> buildTroglobiteIceVisibility(
-            ZombieArmorPart ice
-    ) {
-        troglobiteIceVisibility.clear();
-
-        double damageRatio =
-                1.0 - (double) ice.getHealth()
-                        / ice.getMaxHealth();
-        int stage = Math.min(
-                6,
-                Math.max(0, (int) Math.ceil(damageRatio * 6.0))
-        );
-
-        troglobiteIceVisibility.put("ice_block_full", stage == 0);
-        for (int i = 0; i <= 5; i++) {
-            troglobiteIceVisibility.put(
-                    "ice_block_damage" + i,
-                    stage > 0 && i == stage - 1
-            );
-        }
-
-        return troglobiteIceVisibility;
     }
 
     private void drawBarrel(
@@ -1157,12 +1163,18 @@ public final class PamZombieActor extends Actor {
         } else if (type == ZombieType.ALL_STAR
                 && !zombie.isDead()) {
             applyAllStarDamageVisibility(root);
-        } else if (type == ZombieType.NEWSPAPER_ZOMBIE) {
+        } else if (type == ZombieType.NEWSPAPER_ZOMBIE
+                || type == ZombieType.NEWSPAPER) {
+            hideGenericHeadArmor(root);
+            hideInactiveButterParts(root);
             applyNewspaperVisibility(root);
-        } else if (type == ZombieType.BARREL_ROLLER
-                && zombie.findArmorPart("barrel") != null
-                && !zombie.findArmorPart("barrel").isBroken()) {
-            hideMainBarrel(root);
+        } else if (type == ZombieType.BARREL_ROLLER) {
+            hideGenericHeadArmor(root);
+            hideInactiveButterParts(root);
+            if (zombie.findArmorPart("barrel") != null
+                    && !zombie.findArmorPart("barrel").isBroken()) {
+                hideMainBarrel(root);
+            }
         } else if (type == ZombieType.GARGANTUAR
                 && zombie.getBooleanState("IMP_THROWN")) {
             setAllMatchingSubtreeVisibility(
@@ -1193,6 +1205,7 @@ public final class PamZombieActor extends Actor {
                 && type != ZombieType.TURQUOISE_ZOMBIE
                 && type != ZombieType.PROSPECTOR
                 && type != ZombieType.NEWSPAPER_ZOMBIE
+                && type != ZombieType.NEWSPAPER
                 && type != ZombieType.BARREL_ROLLER
                 && type != ZombieType.RA_ZOMBIE
                 && type != ZombieType.EXPLORER
@@ -1219,6 +1232,22 @@ public final class PamZombieActor extends Actor {
         hideArmorFamily(root, "BARREL_SIDE");
         hideArmorFamily(root, "BARREL_SLAT");
         hideArmorFamily(root, "BARREL_EYES");
+    }
+
+    private void hideGenericHeadArmor(PamPlayer.AnimationPart root) {
+        hideArmorFamily(root, "ZOMBIE_ARMOR_CONE");
+        hideArmorFamily(root, "ZOMBIE_ARMOR_BUCKET");
+        hideArmorFamily(root, "CONEHEAD");
+    }
+
+    private void hideInactiveButterParts(PamPlayer.AnimationPart root) {
+        if (zombie.isStunned()) {
+            return;
+        }
+        hideArmorFamily(root, "BUTTER");
+        hideArmorFamily(root, "KERNEL");
+        hideArmorFamily(root, "KERNAL");
+        hideArmorFamily(root, "CORN");
     }
 
     private void applyBodyDamageVisibility(
@@ -2021,6 +2050,16 @@ public final class PamZombieActor extends Actor {
                 && zombie.getType() == ZombieType.PIANIST
                 && hitReactionRemaining > 0f) {
             return firstAvailable("damage");
+        }
+
+        if (!zombie.isDead()
+                && zombie.getType() == ZombieType.RA_ZOMBIE
+                && (raStealAnimationRemaining > 0f
+                || zombie.getBooleanState("STEALING_SUN")
+                || zombie.getBooleanState("STEALING"))) {
+            return firstAvailable(
+                    "power", "power_up", "power_down", "idle"
+            );
         }
 
         ZombieVisualState state =

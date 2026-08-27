@@ -358,6 +358,10 @@ final class RaAbility implements ZombieSpecialAbility {
             int stolen = engine.stealNearestGroundSun(zombie.getRow(), zombie.getX());
             if (stolen > 0) {
                 zombie.putState("RA_STOLEN_SUN", zombie.getIntState("RA_STOLEN_SUN", 0) + stolen);
+                zombie.putState(
+                        "RA_STEAL_SEQUENCE",
+                        zombie.getIntState("RA_STEAL_SEQUENCE", 0) + 1
+                );
                 ZombieAbilityVisuals.start(
                         zombie,
                         "RA_STEAL_VISUAL",

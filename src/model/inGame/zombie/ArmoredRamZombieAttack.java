@@ -20,11 +20,13 @@ final class ArmoredRamZombieAttack implements ZombieAttackComponent {
         boolean activeRam = ram != null && !ram.isBroken();
         if (activeRam && plant != null) {
             plant.receiveDamage(Integer.MAX_VALUE, engine, zombie);
+            ram.remove();
             engine.recordEvent(zombie.getName() + " crushed " + plant.getEffectiveType() + ".");
             return true;
         }
         if (activeRam && hypnotized != null) {
             hypnotized.receiveDamage(Integer.MAX_VALUE, model.enums.DamageType.TRUE, engine);
+            ram.remove();
             engine.recordEvent(zombie.getName() + " crushed a hypnotized zombie.");
             return true;
         }

@@ -17,6 +17,16 @@ import java.util.Map;
  */
 public final class ZombieGraphicsRegistry {
 
+    private static final String NEWSPAPER_PAM_PATH =
+            "768/FULL/ZOMBIE/ZOMBIE_MODERN_NEWSPAPER/"
+                    + "ZOMBIE_MODERN_NEWSPAPER.PAM";
+    private static final String BARREL_ROLLER_PAM_PATH =
+            "768/FULL/ZOMBIE/ZOMBIE_PIRATE_BARREL_PUSHER/"
+                    + "ZOMBIE_PIRATE_BARREL_PUSHER.PAM";
+    private static final String RA_PAM_PATH =
+            "768/INITIAL/ZOMBIE/ZOMBIE_EGYPT_RA/"
+                    + "ZOMBIE_EGYPT_RA.PAM";
+
     private ZombieGraphicsRegistry() {
     }
 
@@ -216,7 +226,8 @@ public final class ZombieGraphicsRegistry {
                 names(
                         "ZOMBIE_MODERN_NEWSPAPER",
                         "MODERN_NEWSPAPER",
-                        "ZOMBIE_NEWSPAPER"
+                        "ZOMBIE_NEWSPAPER",
+                        "NEWSPAPER"
                 ),
                 groups(
                         group("MODERN", "NEWSPAPER"),
@@ -226,7 +237,10 @@ public final class ZombieGraphicsRegistry {
                         "BIGHEAD", "VETERAN",
                         "SUNDAY", "ALMANAC"
                 ),
-                tokens("NEWSPAPER", "PAPER")
+                // This dedicated PAM already controls its newspaper and hidden
+                // status props through clip flags.  Matching NEWSPAPER here
+                // also matches the root and would force every child visible.
+                none()
         );
 
         register(ZombieType.NEWSPAPER_ZOMBIE, newspaper);
@@ -241,7 +255,8 @@ public final class ZombieGraphicsRegistry {
                                 "ZOMBIE_PIRATE_BARREL_ROLLER",
                                 "ZOMBIE_PIRATE_BARREL",
                                 "BARRELROLLER",
-                                "ZOMBIE_BARRELROLLER"
+                                "ZOMBIE_BARRELROLLER",
+                                "BARREL"
                         ),
                         groups(
                                 group("PIRATE", "BARRELROLLER"),
@@ -252,14 +267,20 @@ public final class ZombieGraphicsRegistry {
                                 "ALMANAC", "BIRTHDAY",
                                 "CANNON", "CAPTAIN"
                         ),
-                        tokens("BARREL", "ROLLER", "DRUM")
+                        // BARREL occurs in the PAM root name.  Treating it as a
+                        // visible-part token exposes hidden butter/status parts.
+                        none()
                 )
         );
 
         register(
                 ZombieType.RA_ZOMBIE,
                 profile(
-                        names("ZOMBIE_EGYPT_RA"),
+                        names(
+                                "ZOMBIE_EGYPT_RA",
+                                "ZOMBIE_RA",
+                                "RA_ZOMBIE"
+                        ),
                         groups(group("EGYPT", "RA")),
                         tokens("GARGANTUAR", "IMP", "ALMANAC"),
                         none()
@@ -521,6 +542,15 @@ public final class ZombieGraphicsRegistry {
             return null;
         }
 
+        ZombieAnimationInfo canonical =
+                resolveCanonicalSpecialAnimation(
+                        zombie.getType(),
+                        animations
+                );
+        if (canonical != null) {
+            return canonical;
+        }
+
         ZombieAnimationInfo exact =
                 findExact(animations, profile.exactPamNames());
 
@@ -542,6 +572,65 @@ public final class ZombieGraphicsRegistry {
         }
 
         return null;
+    }
+
+    /**
+     * These three PAMs are known exactly.  Resolving them by their complete
+     * asset path prevents similarly named basic/big-head/armor PAMs from ever
+     * being selected when an asset catalog contains aliases or extra variants.
+     */
+    private static ZombieAnimationInfo resolveCanonicalSpecialAnimation(
+            ZombieType type,
+            List<ZombieAnimationInfo> animations
+    ) {
+        String canonicalPath;
+        String canonicalName;
+        List<String> canonicalClips;
+
+        switch (type) {
+            case NEWSPAPER_ZOMBIE, NEWSPAPER -> {
+                canonicalPath = NEWSPAPER_PAM_PATH;
+                canonicalName = "ZOMBIE_MODERN_NEWSPAPER";
+                canonicalClips = List.of(
+                        "idle_newspaper", "walk_newspaper", "walk",
+                        "eat_newspaper", "newspaper_defeat", "eat",
+                        "die", "particles"
+                );
+            }
+            case BARREL_ROLLER -> {
+                canonicalPath = BARREL_ROLLER_PAM_PATH;
+                canonicalName = "ZOMBIE_PIRATE_BARREL_PUSHER";
+                canonicalClips = List.of(
+                        "walk", "idle", "eat", "die", "particles",
+                        "walk2", "idle2", "eat2", "die2"
+                );
+            }
+            case RA_ZOMBIE -> {
+                canonicalPath = RA_PAM_PATH;
+                canonicalName = "ZOMBIE_EGYPT_RA";
+                canonicalClips = List.of(
+                        "idle", "walk", "eat", "power_up", "power",
+                        "power_down", "die", "particles"
+                );
+            }
+            default -> {
+                return null;
+            }
+        }
+
+        for (ZombieAnimationInfo info : animations) {
+            if (canonicalPath.equalsIgnoreCase(info.getPath())) {
+                return info;
+            }
+        }
+
+        // The supplied asset bundle contains these PAMs even in catalogs that
+        // omit or rename the metadata entry, so retain a deterministic fallback.
+        return new ZombieAnimationInfo(
+                canonicalName,
+                canonicalPath,
+                canonicalClips
+        );
     }
 
     public static String[] visiblePartTokens(ZombieType type) {
