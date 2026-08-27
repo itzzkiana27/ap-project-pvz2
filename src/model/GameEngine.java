@@ -265,6 +265,11 @@ public class GameEngine implements MowerState {
         return currentWave;
     }
 
+    /** Continuous 0..1 level progress used by the Phase-2 zombie meter. */
+    public double getWaveProgress() {
+        return waveSystem == null ? 0.0 : waveSystem.getLevelProgress(this);
+    }
+
     public void setCurrentWave(int currentWave) {
         this.currentWave = currentWave;
     }

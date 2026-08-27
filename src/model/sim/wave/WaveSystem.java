@@ -211,6 +211,45 @@ public class WaveSystem {
                 + "we will come back to eat your brainz, humanz.");
     }
 
+    /**
+     * Continuous 0..1 progress for the graphical Phase-2 wave meter.
+     *
+     * <p>For non-final waves, one visual wave segment completes exactly when the
+     * same health-loss threshold that starts the next wave is reached. The final
+     * segment continues until the final wave is actually defeated. This keeps the
+     * meter monotonic while making it visibly move between wave boundaries.</p>
+     */
+    public double getLevelProgress(GameEngine engine) {
+        int waveCount = config == null ? 0 : config.getWaveCount();
+        if (!started || currentWave <= 0 || waveCount <= 0) {
+            return 0.0;
+        }
+        if (allWavesSpawned && !engine.hasHostileZombiesRemaining()) {
+            return 1.0;
+        }
+
+        double completedSegments = Math.max(0, currentWave - 1);
+        if (currentWaveInitialHealth <= 0) {
+            return Math.min(1.0, completedSegments / waveCount);
+        }
+
+        int currentHealth = aggregateHealth(currentWaveZombies);
+        int lost = Math.max(0, currentWaveInitialHealth - currentHealth);
+        double healthLossRatio = Math.min(1.0, lost / (double) currentWaveInitialHealth);
+
+        boolean finalWave = config.isFinalWave(currentWave);
+        double segmentProgress;
+        if (finalWave) {
+            segmentProgress = healthLossRatio;
+        } else {
+            double threshold = isZombieKillTimedWar(engine)
+                    ? TIMED_WAR_NEXT_WAVE_THRESHOLD : NEXT_WAVE_THRESHOLD;
+            segmentProgress = Math.min(1.0, healthLossRatio / threshold);
+        }
+        return Math.max(0.0, Math.min(1.0,
+                (completedSegments + segmentProgress) / waveCount));
+    }
+
     public int getCurrentWave() {
         return currentWave;
     }

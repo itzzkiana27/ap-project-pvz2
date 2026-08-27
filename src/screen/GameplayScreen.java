@@ -78,6 +78,20 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     public static final float VIRTUAL_HEIGHT = 720f;
 
     private static final String HUD_ROOT = "ui/gameplay/hud/";
+    private static final String MAIN_MENU_ROOT = "ui/mainmenu/";
+    private static final int DEBUG_COIN_INCREMENT = 100;
+    private static final int DEBUG_GEM_INCREMENT = 10;
+
+    // The progress-meter texture is 273 px wide, but its visible inner cavity
+    // runs from x=9 through x=263. Match that cavity exactly so the green
+    // fill reaches the right frame instead of leaving a cyan gap.
+    private static final float WAVE_METER_FILL_LEFT = 509f;
+    private static final float WAVE_METER_FILL_WIDTH = 255f;
+
+    // Low-pass the model's health-based progress. Damage can arrive in fairly
+    // large steps; this makes the head/fill glide to each new target instead
+    // of snapping there. ~2 s^-1 gives a deliberately calm PvZ-style motion.
+    private static final float WAVE_PROGRESS_SMOOTHING = 2.0f;
     private static final String SUN_PAM = "768/INITIAL/EFFECTS/SUN/SUN.PAM";
     private static final String PLANT_FOOD_PAM =
             "768/INITIAL/EFFECTS/PLANTFOOD_PICKUP/PLANTFOOD_PICKUP.PAM";
@@ -123,15 +137,22 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private Image toolCursor;
     private Image plantFoodCursor;
     private Label sunLabel;
+    private Label coinLabel;
+    private Label gemLabel;
     private Label plantFoodLabel;
     private Label waveLabel;
     private Label previewLabel;
     private Label actionLabel;
     private Image waveFill;
     private Image waveHead;
+    private Group waveMarkerLayer;
+    private int renderedWaveMarkerCount = -1;
+    private float displayedWaveProgress = Float.NaN;
     private Image shovelButtonBackground;
     private Image plantFoodButtonBackground;
     private Group plantFoodCheatButton;
+    private Group coinCheatButton;
+    private Group gemCheatButton;
     private final Map<String, PamEnvironmentActor> placedPlantActors = new LinkedHashMap<>();
     private PamEnvironmentActor dragGhost;
 
@@ -623,6 +644,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         sunLabel.setBounds(62f, 663f, 74f, 34f);
         hud.addActor(sunLabel);
 
+        // Phase-2 requires the persistent wallet to remain visible during the
+        // battlefield too, not only in menus. Debug mode exposes compact +
+        // controls that use the existing GameMenuController persistence path.
+        hud.addActor(buildGameplayWallet());
+
         hud.addActor(buildPlantFoodButton());
 
         // Chapter title stays independent from the wave meter so the grass/dirt
@@ -646,8 +672,16 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
         waveFill = new Image(loadTexture(HUD_ROOT + "progress_fill.png"));
         waveFill.setScaling(Scaling.stretch);
-        waveFill.setBounds(512f, 689f, 0f, 17f);
+        waveFill.setBounds(WAVE_METER_FILL_LEFT, 689f, 0f, 17f);
         hud.addActor(waveFill);
+
+        // Individual wave positions are rendered above the track/fill and below
+        // the moving zombie head. The layer is rebuilt only when wave count changes.
+        waveMarkerLayer = new Group();
+        waveMarkerLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+        waveMarkerLayer.setTouchable(Touchable.disabled);
+        renderedWaveMarkerCount = -1;
+        hud.addActor(waveMarkerLayer);
 
         Image pole = new Image(loadTexture(HUD_ROOT + "progress_pole.png"));
         pole.setScaling(Scaling.fit);
@@ -678,6 +712,98 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         hud.addActor(buildShovelButton());
         hud.addActor(buildPauseButton());
         return hud;
+    }
+
+    private Actor buildGameplayWallet() {
+        Group wallet = new Group();
+        wallet.setBounds(820f, 660f, 358f, 48f);
+        wallet.setTouchable(Touchable.childrenOnly);
+
+        Group coins = buildWalletPill(true);
+        coins.setPosition(0f, 0f);
+        wallet.addActor(coins);
+
+        Group gems = buildWalletPill(false);
+        gems.setPosition(178f, 0f);
+        wallet.addActor(gems);
+        return wallet;
+    }
+
+    private Group buildWalletPill(boolean coins) {
+        Group pill = new Group();
+        pill.setSize(170f, 44f);
+        pill.setTouchable(Touchable.childrenOnly);
+
+        Image back = new Image(whiteTexture);
+        back.setColor(0.02f, 0.03f, 0.025f, 0.66f);
+        back.setBounds(0f, 2f, 170f, 40f);
+        back.setTouchable(Touchable.disabled);
+        pill.addActor(back);
+
+        Image icon = new Image(loadTexture(MAIN_MENU_ROOT + (coins ? "coin.png" : "gem.png")));
+        icon.setScaling(Scaling.fit);
+        icon.setBounds(5f, 5f, 36f, 36f);
+        icon.setTouchable(Touchable.disabled);
+        pill.addActor(icon);
+
+        Label amount = new Label("0", skin, "medium_outline");
+        amount.setAlignment(Align.center);
+        amount.setBounds(40f, 8f, 86f, 30f);
+        amount.setTouchable(Touchable.disabled);
+        pill.addActor(amount);
+        if (coins) {
+            coinLabel = amount;
+        } else {
+            gemLabel = amount;
+        }
+
+        Group plus = buildWalletCheatButton(coins ? "coin" : "diamond");
+        plus.setPosition(134f, 6f);
+        pill.addActor(plus);
+        if (coins) {
+            coinCheatButton = plus;
+        } else {
+            gemCheatButton = plus;
+        }
+        return pill;
+    }
+
+    private Group buildWalletCheatButton(String currency) {
+        Group plus = new Group();
+        plus.setSize(32f, 32f);
+        plus.setTouchable(Touchable.enabled);
+
+        Image back = new Image(whiteTexture);
+        back.setColor(0.14f, 0.48f, 0.16f, 0.96f);
+        back.setBounds(0f, 0f, 32f, 32f);
+        back.setTouchable(Touchable.disabled);
+        plus.addActor(back);
+
+        Label glyph = new Label("+", skin, "medium_outline");
+        glyph.setAlignment(Align.center);
+        glyph.setBounds(0f, 0f, 32f, 32f);
+        glyph.setTouchable(Touchable.disabled);
+        plus.addActor(glyph);
+
+        plus.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                event.stop();
+                addWalletCheat(currency);
+            }
+        });
+        return plus;
+    }
+
+    private void addWalletCheat(String currency) {
+        if (!isDebugModeEnabled()) {
+            showAction("ENABLE DEBUG MODE IN SETTINGS");
+            return;
+        }
+        int amount = "coin".equalsIgnoreCase(currency)
+                ? DEBUG_COIN_INCREMENT : DEBUG_GEM_INCREMENT;
+        Result<Integer> result = app.getGameController().cheatAdd(amount, currency);
+        showAction(result.getMessage());
     }
 
     private void addPlantFoodSlots(Group group) {
@@ -1042,9 +1168,23 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         int sun = previewMode || engine == null ? 50 : engine.getSun();
         int plantFood = previewMode || engine == null ? 0 : engine.getPlantFood();
         sunLabel.setText(String.valueOf(sun));
+        User user = Store.getLoggedInUser();
+        if (coinLabel != null) {
+            coinLabel.setText(user == null ? "0" : String.valueOf(user.getCoins()));
+        }
+        if (gemLabel != null) {
+            gemLabel.setText(user == null ? "0" : String.valueOf(user.getGems()));
+        }
+        boolean debugMode = isDebugModeEnabled();
+        if (coinCheatButton != null) {
+            coinCheatButton.setVisible(debugMode);
+        }
+        if (gemCheatButton != null) {
+            gemCheatButton.setVisible(debugMode);
+        }
         plantFoodLabel.setText(plantFood + "/" + GameEngine.MAX_PLANT_FOOD);
         if (plantFoodCheatButton != null) {
-            plantFoodCheatButton.setVisible(isDebugModeEnabled());
+            plantFoodCheatButton.setVisible(debugMode);
         }
 
         for (int index = 0; index < GameEngine.MAX_PLANT_FOOD; index++) {
@@ -1114,22 +1254,32 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 ratio = 0f;
             } else if (totalWaves > 0) {
                 waveLabel.setText("WAVE " + currentWave + " / " + totalWaves);
-                ratio = Math.max(0f, Math.min(1f, currentWave / (float) totalWaves));
+                ratio = (float) Math.max(0.0, Math.min(1.0, engine.getWaveProgress()));
             } else {
                 waveLabel.setText("WAVE " + currentWave);
                 ratio = Math.max(0f, Math.min(1f, currentWave / 5f));
             }
         }
 
+        // Keep preview/setup values exact, but glide normal gameplay progress
+        // toward the health-based target. This is purely visual; wave timing
+        // and spawning remain controlled by WaveSystem.
+        if (!previewMode && !(engine != null && isFreeSetupPhase(engine))) {
+            ratio = smoothDisplayedWaveProgress(ratio);
+        } else {
+            displayedWaveProgress = ratio;
+        }
+
+        updateWaveMarkers(previewMode ? 0 : totalWaves);
+
         // Zombies enter from the right side of the lawn, so the wave meter
         // advances from right to left as danger moves toward the house.
-        final float fillLeft = 512f;
-        final float fillMax = 244f;
-        float fillWidth = fillMax * ratio;
-        waveFill.setX(fillLeft + fillMax - fillWidth);
+        float fillWidth = WAVE_METER_FILL_WIDTH * ratio;
+        waveFill.setX(WAVE_METER_FILL_LEFT + WAVE_METER_FILL_WIDTH - fillWidth);
         waveFill.setWidth(fillWidth);
         if (waveHead != null) {
-            float headCenterX = fillLeft + fillMax * (1f - ratio);
+            float headCenterX = WAVE_METER_FILL_LEFT
+                    + WAVE_METER_FILL_WIDTH * (1f - ratio);
             waveHead.setX(headCenterX - 17f);
         }
 
@@ -1138,6 +1288,56 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             if (messageSeconds <= 0f && toolMode == ToolMode.NONE) {
                 actionLabel.setText("");
             }
+        }
+    }
+
+    private float smoothDisplayedWaveProgress(float target) {
+        target = Math.max(0f, Math.min(1f, target));
+
+        if (Float.isNaN(displayedWaveProgress) || target < displayedWaveProgress) {
+            // A lower value means a new/reset level rather than backward wave
+            // motion, so snap to it instead of animating in the wrong direction.
+            displayedWaveProgress = target;
+            return displayedWaveProgress;
+        }
+
+        float delta = Math.min(0.10f, Math.max(0f, Gdx.graphics.getDeltaTime()));
+        float alpha = 1f - (float) Math.exp(-WAVE_PROGRESS_SMOOTHING * delta);
+        displayedWaveProgress += (target - displayedWaveProgress) * alpha;
+
+        if (Math.abs(target - displayedWaveProgress) < 0.0005f) {
+            displayedWaveProgress = target;
+        }
+        return displayedWaveProgress;
+    }
+
+    private void updateWaveMarkers(int totalWaves) {
+        if (waveMarkerLayer == null || renderedWaveMarkerCount == totalWaves) {
+            return;
+        }
+        renderedWaveMarkerCount = totalWaves;
+        waveMarkerLayer.clearChildren();
+        if (totalWaves <= 1) {
+            return;
+        }
+
+        // A marker is placed at each boundary between waves. Because progress
+        // travels right-to-left, wave 1's boundary is nearest the right edge.
+        for (int wave = 1; wave < totalWaves; wave++) {
+            float boundaryX = WAVE_METER_FILL_LEFT
+                    + WAVE_METER_FILL_WIDTH * (1f - wave / (float) totalWaves);
+
+            Image pole = new Image(loadTexture(HUD_ROOT + "progress_pole.png"));
+            pole.setScaling(Scaling.fit);
+            pole.setBounds(boundaryX - 6f, 682f, 12f, 24f);
+            pole.setTouchable(Touchable.disabled);
+            waveMarkerLayer.addActor(pole);
+
+            Image flag = new Image(loadTexture(HUD_ROOT + "progress_flag.png"));
+            flag.setScaling(Scaling.fit);
+            flag.setBounds(boundaryX - 5f, 700f, 14f, 9f);
+            flag.setTouchable(Touchable.disabled);
+            waveMarkerLayer.addActor(flag);
         }
     }
 
@@ -2733,6 +2933,17 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             // Do not click through mission/dialogue/outcome overlays.
             if (hudPointerBlocked()) {
                 return false;
+            }
+
+            // Debug wallet buttons are handled before Stage for the same reason
+            // as Pause/Shovel: presentation actors may temporarily overlap the HUD.
+            if (isDebugModeEnabled() && pointerInside(point, 954f, 666f, 32f, 32f)) {
+                addWalletCheat("coin");
+                return true;
+            }
+            if (isDebugModeEnabled() && pointerInside(point, 1132f, 666f, 32f, 32f)) {
+                addWalletCheat("diamond");
+                return true;
             }
 
             // Pause: top-right 58x58 HUD control. This mirrors ESC and is handled
