@@ -38,6 +38,7 @@ import model.enums.PlantType;
 import model.enums.ZombieType;
 import model.inGame.GameOutcome;
 import model.inGame.GameSession;
+import model.inGame.boss.ZombossState;
 import model.inGame.PlantFoodPickup;
 import model.inGame.Sun;
 import model.inGame.plant.Plant;
@@ -140,6 +141,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private BattlefieldMissionStartLayer missionStartLayer;
     private BattlefieldAnnouncementLayer announcementLayer;
     private LawnMowerAnimationLayer lawnMowerAnimationLayer;
+    private ZombossBattleLayer zombossBattleLayer;
 
     private PamEnvironmentActor hoverHighlight;
     private PamEnvironmentActor selectedHighlight;
@@ -152,8 +154,14 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private Label waveLabel;
     private Label previewLabel;
     private Label actionLabel;
+    private Image waveTrack;
     private Image waveFill;
     private Image waveHead;
+    private Image wavePole;
+    private Image waveFlag;
+    private Group bossHealthLayer;
+    private final Image[] bossHealthFills = new Image[3];
+    private Label bossHealthLabel;
     private Group waveMarkerLayer;
     private int renderedWaveMarkerCount = -1;
     private float displayedWaveProgress = Float.NaN;
@@ -182,6 +190,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private float messageSeconds;
     private float tickAccumulator;
     private boolean outcomeShown;
+    private GameOutcome pendingBossOutcome;
+    private boolean bossResultDialogueQueued;
     private boolean missionIntroActive;
     private boolean draggingPlant;
     private GameEngine finishedEngine;
@@ -383,6 +393,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         plantFoodPickupActors.clear();
         tickAccumulator = 0f;
         outcomeShown = false;
+        pendingBossOutcome = null;
+        bossResultDialogueQueued = false;
         missionIntroActive = true;
         finishedEngine = null;
         placedPlantActors.clear();
@@ -455,6 +467,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         entityLayer = new Group();
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(entityLayer);
+
+        zombossBattleLayer = new ZombossBattleLayer(layout, pamPlayer);
+        entityLayer.addActor(zombossBattleLayer.actor());
+        zombossBattleLayer.sync(engine());
 
         // Mower runs are kept on their own layer so the idle mower can disappear
         // from the environment immediately while its activation animation continues
@@ -685,7 +701,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         hud.addActor(previewLabel);
 
         // The supplied actual in-game wave meter sits at the bottom-right.
-        Image waveTrack = new Image(loadTexture(HUD_ROOT + "progress_meter.png"));
+        waveTrack = new Image(loadTexture(HUD_ROOT + "progress_meter.png"));
         waveTrack.setScaling(Scaling.stretch);
         waveTrack.setBounds(500f, 681f, 273f, 33f);
         hud.addActor(waveTrack);
@@ -703,15 +719,15 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         renderedWaveMarkerCount = -1;
         hud.addActor(waveMarkerLayer);
 
-        Image pole = new Image(loadTexture(HUD_ROOT + "progress_pole.png"));
-        pole.setScaling(Scaling.fit);
-        pole.setBounds(763f, 674f, 25f, 39f);
-        hud.addActor(pole);
+        wavePole = new Image(loadTexture(HUD_ROOT + "progress_pole.png"));
+        wavePole.setScaling(Scaling.fit);
+        wavePole.setBounds(763f, 674f, 25f, 39f);
+        hud.addActor(wavePole);
 
-        Image flag = new Image(loadTexture(HUD_ROOT + "progress_flag.png"));
-        flag.setScaling(Scaling.fit);
-        flag.setBounds(767f, 702f, 27f, 18f);
-        hud.addActor(flag);
+        waveFlag = new Image(loadTexture(HUD_ROOT + "progress_flag.png"));
+        waveFlag.setScaling(Scaling.fit);
+        waveFlag.setBounds(767f, 702f, 27f, 18f);
+        hud.addActor(waveFlag);
 
         waveHead = new Image(loadTexture(HUD_ROOT + "progress_head.png"));
         waveHead.setScaling(Scaling.fit);
@@ -723,6 +739,9 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         waveLabel.setBounds(510f, 594f, 260f, 20f);
         hud.addActor(waveLabel);
 
+        bossHealthLayer = buildBossHealthLayer();
+        hud.addActor(bossHealthLayer);
+
         actionLabel = new Label("", skin, "medium_outline");
         actionLabel.setAlignment(Align.center);
         actionLabel.setColor(1f, 0.94f, 0.62f, 1f);
@@ -732,6 +751,61 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         hud.addActor(buildShovelButton());
         hud.addActor(buildPauseButton());
         return hud;
+    }
+
+    private Group buildBossHealthLayer() {
+        Group group = new Group();
+        group.setBounds(493f, 676f, 300f, 42f);
+        group.setTouchable(Touchable.disabled);
+        group.setVisible(false);
+
+        Image back = new Image(whiteTexture);
+        back.setColor(0.025f, 0.02f, 0.03f, 0.94f);
+        back.setBounds(0f, 0f, 300f, 42f);
+        group.addActor(back);
+
+        // The shared UI skin only registers the default and medium_outline
+        // label styles.  Keep the boss title compact by scaling the known-good
+        // outlined style instead of requesting a non-existent small_outline.
+        bossHealthLabel = new Label("ZOMBOSS", skin, "medium_outline");
+        bossHealthLabel.setFontScale(0.72f);
+        bossHealthLabel.setAlignment(Align.center);
+        bossHealthLabel.setBounds(0f, 22f, 300f, 18f);
+        group.addActor(bossHealthLabel);
+
+        final float segmentWidth = 88f;
+        final float gap = 5f;
+        final float startX = 10f;
+        for (int i = 0; i < 3; i++) {
+            float x = startX + i * (segmentWidth + gap);
+
+            // A bright frame around every third makes the phase boundaries
+            // unmistakable even when all three red fills are still full.
+            Image frame = new Image(whiteTexture);
+            frame.setColor(0.92f, 0.72f, 0.20f, 1f);
+            frame.setBounds(x, 5f, segmentWidth, 16f);
+            group.addActor(frame);
+
+            Image slot = new Image(whiteTexture);
+            slot.setColor(0.19f, 0.09f, 0.10f, 1f);
+            slot.setBounds(x + 2f, 7f, segmentWidth - 4f, 12f);
+            group.addActor(slot);
+
+            Image fill = new Image(whiteTexture);
+            fill.setColor(0.88f, 0.12f, 0.16f, 1f);
+            fill.setBounds(x + 3f, 8f, segmentWidth - 6f, 10f);
+            group.addActor(fill);
+            bossHealthFills[i] = fill;
+
+            Label phaseNumber = new Label(Integer.toString(i + 1), skin);
+            phaseNumber.setAlignment(Align.center);
+            phaseNumber.setFontScale(0.62f);
+            phaseNumber.setColor(1f, 0.96f, 0.74f, 1f);
+            phaseNumber.setBounds(x, 3f, segmentWidth, 18f);
+            phaseNumber.setTouchable(Touchable.disabled);
+            group.addActor(phaseNumber);
+        }
+        return group;
     }
 
     private Actor buildGameplayWallet() {
@@ -1009,6 +1083,28 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         }
     }
 
+    private void requestOutcomePresentation(GameEngine source, GameOutcome outcome) {
+        if (outcome == null || outcome == GameOutcome.RUNNING || outcomeShown) {
+            return;
+        }
+
+        boolean bossBattle = source != null && source.getZombossState() != null;
+        if (bossBattle && announcementLayer != null) {
+            if (!bossResultDialogueQueued) {
+                bossResultDialogueQueued = true;
+                pendingBossOutcome = outcome;
+                announcementLayer.queueBossResult(theme.world(), outcome);
+                return;
+            }
+            if (announcementLayer.hasPendingOrActiveCues()) {
+                return;
+            }
+            outcome = pendingBossOutcome == null ? outcome : pendingBossOutcome;
+            pendingBossOutcome = null;
+        }
+        showOutcome(outcome);
+    }
+
     private void showOutcome(GameOutcome outcome) {
         if (outcome == null || outcome == GameOutcome.RUNNING || outcomeShown) {
             return;
@@ -1025,6 +1121,12 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             levelName = session.getLevel().getName();
         }
 
+        if (zombossBattleLayer != null && bossResultDialogueQueued) {
+            // Phase-2 asks Zomboss to finish his result dialogue and then leave.
+            // Result dialogue is drained before showOutcome(), so hiding the boss
+            // here gives that ordering without changing the model outcome flow.
+            zombossBattleLayer.actor().setVisible(false);
+        }
         if (pauseOutcomeLayer != null) {
             pauseOutcomeLayer.showOutcome(outcome, levelName);
         }
@@ -1166,13 +1268,22 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             return;
         }
 
+        if (pendingBossOutcome != null && bossResultDialogueQueued
+                && announcementLayer != null
+                && !announcementLayer.hasPendingOrActiveCues()) {
+            GameOutcome completedBossOutcome = pendingBossOutcome;
+            pendingBossOutcome = null;
+            showOutcome(completedBossOutcome);
+            return;
+        }
+
         GameEngine liveEngine = engine();
         if (liveEngine == null) {
             return;
         }
         if (!liveEngine.isRunning()) {
             finishedEngine = liveEngine;
-            showOutcome(liveEngine.getOutcome());
+            requestOutcomePresentation(liveEngine, liveEngine.getOutcome());
             return;
         }
 
@@ -1196,7 +1307,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         // active simulation, but the captured engine still carries the outcome.
         if (liveEngine.getOutcome() != GameOutcome.RUNNING) {
             finishedEngine = liveEngine;
-            showOutcome(liveEngine.getOutcome());
+            requestOutcomePresentation(liveEngine, liveEngine.getOutcome());
         }
     }
 
@@ -1304,6 +1415,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                     ? 0 : session.getLevel().getWaveConfig().getWaveCount();
         }
 
+        ZombossState boss = !previewMode && engine != null ? engine.getZombossState() : null;
+        boolean bossBattle = boss != null;
+        updateBossHudVisibility(bossBattle);
+        if (bossBattle) {
+            updateBossHealthHud(boss);
+        }
+
         float ratio;
         if (previewMode) {
             if (theme == BattlefieldTheme.DARK_AGES && darkAgesStateLayer != null) {
@@ -1321,7 +1439,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         } else {
             previewLabel.setText("");
             boolean freeSetup = engine != null && isFreeSetupPhase(engine);
-            if (freeSetup) {
+            if (bossBattle) {
+                waveLabel.setText("ZOMBOSS  •  PHASE " + boss.getPhase()
+                        + (boss.isStunned() ? "  •  STUNNED" : ""));
+                ratio = 0f;
+            } else if (freeSetup) {
                 waveLabel.setText("SETUP PHASE");
                 ratio = 0f;
             } else if (totalWaves > 0) {
@@ -1336,13 +1458,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         // Keep preview/setup values exact, but glide normal gameplay progress
         // toward the health-based target. This is purely visual; wave timing
         // and spawning remain controlled by WaveSystem.
-        if (!previewMode && !(engine != null && isFreeSetupPhase(engine))) {
+        if (!previewMode && !bossBattle && !(engine != null && isFreeSetupPhase(engine))) {
             ratio = smoothDisplayedWaveProgress(ratio);
         } else {
             displayedWaveProgress = ratio;
         }
 
-        updateWaveMarkers(previewMode ? 0 : totalWaves);
+        updateWaveMarkers(previewMode || bossBattle ? 0 : totalWaves);
 
         // Zombies enter from the right side of the lawn, so the wave meter
         // advances from right to left as danger moves toward the house.
@@ -1359,6 +1481,31 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             messageSeconds -= Gdx.graphics.getDeltaTime();
             if (messageSeconds <= 0f && toolMode == ToolMode.NONE) {
                 actionLabel.setText("");
+            }
+        }
+    }
+
+    private void updateBossHudVisibility(boolean bossBattle) {
+        if (bossHealthLayer != null) bossHealthLayer.setVisible(bossBattle);
+        if (waveTrack != null) waveTrack.setVisible(!bossBattle);
+        if (waveFill != null) waveFill.setVisible(!bossBattle);
+        if (waveHead != null) waveHead.setVisible(!bossBattle);
+        if (wavePole != null) wavePole.setVisible(!bossBattle);
+        if (waveFlag != null) waveFlag.setVisible(!bossBattle);
+        if (waveMarkerLayer != null) waveMarkerLayer.setVisible(!bossBattle);
+    }
+
+    private void updateBossHealthHud(ZombossState boss) {
+        if (boss == null) return;
+        if (bossHealthLabel != null) {
+            bossHealthLabel.setText("ZOMBOSS  •  PHASE " + boss.getPhase() + "  •  "
+                    + boss.getHealth() + " / " + boss.getMaxHealth());
+        }
+        final float fullWidth = 82f;
+        for (int i = 0; i < bossHealthFills.length; i++) {
+            Image fill = bossHealthFills[i];
+            if (fill != null) {
+                fill.setWidth(fullWidth * (float) boss.getSegmentFraction(i));
             }
         }
     }
@@ -2137,7 +2284,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
     private BattlefieldConveyorBelt buildConveyorBelt() {
         GameEngine liveEngine = engine();
-        if (previewMode || !isSpecialLevel(liveEngine, SpecialLevelType.CONVEYOR_BELT)) {
+        if (previewMode || (!isSpecialLevel(liveEngine, SpecialLevelType.CONVEYOR_BELT)
+                && !isBossLevel(liveEngine))) {
             return null;
         }
         BattlefieldConveyorBelt belt = new BattlefieldConveyorBelt(
@@ -2151,6 +2299,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         );
         belt.sync(liveEngine.getAdventureState());
         return belt;
+    }
+
+    private boolean isBossLevel(GameEngine liveEngine) {
+        AdventureRuntimeState state = liveEngine == null ? null : liveEngine.getAdventureState();
+        return state != null && state.getConfig() != null && state.getConfig().isBossDeferred();
     }
 
     private boolean isSpecialLevel(GameEngine liveEngine, SpecialLevelType type) {
@@ -2195,7 +2348,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         }
 
         AdventureRuntimeState adventureState = liveEngine.getAdventureState();
-        boolean conveyor = isSpecialLevel(liveEngine, SpecialLevelType.CONVEYOR_BELT);
+        boolean conveyor = isSpecialLevel(liveEngine, SpecialLevelType.CONVEYOR_BELT)
+                || isBossLevel(liveEngine);
         boolean freeSetup = isFreeSetupPhase(liveEngine);
 
         if (conveyor) {
@@ -3180,6 +3334,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
         if (zombieActorManager != null && displayEngine != null) {
             zombieActorManager.sync(displayEngine);
+        }
+        if (zombossBattleLayer != null && !outcomeShown) {
+            // Keep the boss visible through its result dialogue, then preserve
+            // showOutcome()'s explicit hide so it really leaves the scene.
+            zombossBattleLayer.sync(displayEngine);
         }
         if (projectileActorManager != null && displayEngine != null) {
             // The model advances at 10 Hz. The residual accumulator lets the

@@ -70,7 +70,8 @@ public final class AdventureRuleSystem {
     }
 
     private void tickConveyor(GameEngine engine, AdventureRuntimeState state) {
-        if (state.getConfig().getSpecialType() != SpecialLevelType.CONVEYOR_BELT
+        if ((state.getConfig().getSpecialType() != SpecialLevelType.CONVEYOR_BELT
+                && !state.getConfig().isBossDeferred())
                 || !state.conveyorPacketDue()) {
             return;
         }

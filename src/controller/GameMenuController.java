@@ -89,10 +89,6 @@ public class GameMenuController {
             result.appendToMessage(level.getName() + " is locked");
             return result;
         }
-        if (level.isBossDeferred()) {
-            result.appendToMessage("boss gameplay is deferred to Phase 2");
-            return result;
-        }
         result.setStatus(true);
         result.setData(level);
         result.appendToMessage("entered " + level.getName());

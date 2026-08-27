@@ -55,7 +55,8 @@ public final class AdventureInitializer {
         engine.addSun(config.getStartingSun());
         engine.setWavesStarted(!config.areWavesInitiallyPaused());
 
-        if (config.getSpecialType() == SpecialLevelType.CONVEYOR_BELT) {
+        if (config.getSpecialType() == SpecialLevelType.CONVEYOR_BELT
+                || config.isBossDeferred()) {
             state.issueConveyorPacket(random);
         }
 
@@ -128,6 +129,25 @@ public final class AdventureInitializer {
     }
 
     private static List<PlantType> acquiredConveyorPool(AdventureLevelConfig config, User user) {
+        if (config.isBossDeferred() && config.getConveyorCandidates().isEmpty()) {
+            // Canonical CSV predates Phase-2 boss gameplay and leaves these blank.
+            // Supply a chapter-appropriate fixed conveyor so boss levels remain
+            // deterministic and do not depend on the plant-selection screen.
+            return switch (config.getWorld()) {
+                case ANCIENT_EGYPT -> List.of(
+                        PlantType.PEASHOOTER, PlantType.REPEATER, PlantType.WALL_NUT,
+                        PlantType.POTATO_MINE, PlantType.CABBAGE_PULT, PlantType.BONK_CHOY);
+                case FROSTBITE_CAVES -> List.of(
+                        PlantType.FIRE_PEASHOOTER, PlantType.PEPPER_PULT, PlantType.REPEATER,
+                        PlantType.WALL_NUT, PlantType.HOT_POTATO, PlantType.CABBAGE_PULT);
+                case BIG_WAVE_BEACH -> List.of(
+                        PlantType.LILY_PAD, PlantType.PEASHOOTER, PlantType.CITRON,
+                        PlantType.KERNEL_PULT, PlantType.WALL_NUT, PlantType.TANGLE_KELP);
+                case DARK_AGES -> List.of(
+                        PlantType.PUFF_SHROOM, PlantType.FUME_SHROOM, PlantType.SUN_SHROOM,
+                        PlantType.MAGNET_SHROOM, PlantType.WALL_NUT, PlantType.REPEATER);
+            };
+        }
         List<PlantType> result = new ArrayList<>();
         for (PlantType type : config.getConveyorCandidates()) {
             if (user == null || user.getCollection().hasPlant(type)) {

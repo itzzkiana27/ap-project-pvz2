@@ -73,10 +73,6 @@ public class PlantSelectionController {
             result.appendToMessage("no level to select for");
             return result;
         }
-        if (level.isBossDeferred()) {
-            result.appendToMessage("boss gameplay is deferred to Phase 2");
-            return result;
-        }
 
         this.level = level;
         this.scoredGameMode = false;
@@ -519,7 +515,9 @@ public class PlantSelectionController {
     private void registerSystems(GameEngine engine) {
         ZombieSpecSource levelZombies = zombieSpecSource == null ? null
                 : new ChapterZombieSpecSource(zombieSpecSource, level.getName());
-        if (levelZombies != null) {
+        if (level.isBossDeferred()) {
+            engine.startZombossBattle(level.getWorld());
+        } else if (levelZombies != null) {
             engine.setWaveSystem(new WaveSystem(level.getWaveConfig(), levelZombies));
         }
         if (level.getAdventureConfig() != null) {

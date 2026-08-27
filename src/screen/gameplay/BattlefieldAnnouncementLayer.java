@@ -13,6 +13,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
 import model.config.GameWorld;
+import model.inGame.GameOutcome;
 import model.inGame.GameSession;
 import pvz.libpvz.pam.PamPlayer;
 
@@ -80,6 +81,35 @@ public final class BattlefieldAnnouncementLayer {
         if (wavesAlreadyStarted) {
             queueEventBanner("wave-start", "THE ZOMBIES ARE COMING!");
         }
+    }
+
+    /**
+     * Queues the Phase-2-required dialogue after a Zomboss result.  The outcome
+     * panel is intentionally shown only after these lines are dismissed, so the
+     * boss gets a visible final exchange before leaving the scene.
+     */
+    public void queueBossResult(GameWorld world, GameOutcome outcome) {
+        if (outcome == null || outcome == GameOutcome.RUNNING) {
+            return;
+        }
+        if (outcome == GameOutcome.WON) {
+            queued.add(dialogue("DR. ZOMBOSS",
+                    "Impossible! You damaged my magnificent machine!"));
+            queued.add(dialogue("DR. ZOMBOSS",
+                    "Enjoy this victory while it lasts. I shall return!"));
+            queued.add(dialogue("CRAZY DAVE",
+                    "He talks a lot for someone retreating."));
+        } else {
+            queued.add(dialogue("DR. ZOMBOSS",
+                    "At last! Your lawn belongs to me!"));
+            queued.add(dialogue("DR. ZOMBOSS",
+                    "A predictable triumph for the greatest zombie mind alive."));
+        }
+    }
+
+    /** True while a queued/result dialogue still has something left to show. */
+    public boolean hasPendingOrActiveCues() {
+        return active != null || !queued.isEmpty();
     }
 
     /** Converts canonical GameEngine event strings into required Phase-2 alerts. */
@@ -253,8 +283,11 @@ public final class BattlefieldAnnouncementLayer {
 
     private void buildDialogueCard(Group card, String speaker, String text) {
         boolean penny = "PENNY".equals(speaker);
+        boolean zomboss = "DR. ZOMBOSS".equals(speaker);
         Color accent = penny
                 ? new Color(0.18f, 0.88f, 1f, 1f)
+                : zomboss
+                ? new Color(0.94f, 0.18f, 0.16f, 1f)
                 : new Color(1f, 0.70f, 0.10f, 1f);
 
         Image shadow = tintedImage(new Color(0f, 0f, 0f, 0.52f));
@@ -274,9 +307,9 @@ public final class BattlefieldAnnouncementLayer {
         card.addActor(accentLeft);
 
         Image portraitBack = tintedImage(new Color(
-                penny ? 0.02f : 0.12f,
-                penny ? 0.12f : 0.075f,
-                penny ? 0.16f : 0.025f,
+                penny ? 0.02f : zomboss ? 0.14f : 0.12f,
+                penny ? 0.12f : zomboss ? 0.015f : 0.075f,
+                penny ? 0.16f : zomboss ? 0.02f : 0.025f,
                 0.98f));
         portraitBack.setBounds(18f, 18f, 190f, 184f);
         card.addActor(portraitBack);
@@ -292,6 +325,47 @@ public final class BattlefieldAnnouncementLayer {
     }
 
     private void addSpeakerVisual(Group group, String speaker, Color accent) {
+        if ("DR. ZOMBOSS".equals(speaker)) {
+            Group zomboss = new Group();
+            zomboss.setBounds(36f, 34f, 154f, 150f);
+
+            Image glow = tintedImage(new Color(0.84f, 0.06f, 0.04f, 0.24f));
+            glow.setBounds(-8f, -8f, 170f, 166f);
+            glow.addAction(Actions.forever(Actions.sequence(
+                    Actions.alpha(0.14f, 0.62f),
+                    Actions.alpha(0.34f, 0.62f)
+            )));
+            zomboss.addActor(glow);
+
+            Image terminal = tintedImage(new Color(0.11f, 0.008f, 0.012f, 0.98f));
+            terminal.setBounds(0f, 0f, 154f, 150f);
+            zomboss.addActor(terminal);
+
+            Label z = new Label("Z", skin, "medium_outline");
+            z.setColor(accent);
+            z.setAlignment(Align.center);
+            z.setFontScale(2.35f);
+            z.setBounds(13f, 42f, 128f, 76f);
+            zomboss.addActor(z);
+
+            Label boss = new Label("ZOMBOSS // BOSS", skin);
+            boss.setColor(1f, 0.72f, 0.70f, 1f);
+            boss.setAlignment(Align.center);
+            boss.setFontScale(0.76f);
+            boss.setBounds(6f, 12f, 142f, 26f);
+            zomboss.addActor(boss);
+
+            zomboss.getColor().a = 0f;
+            zomboss.setScale(0.90f);
+            zomboss.setOrigin(Align.center);
+            zomboss.addAction(Actions.parallel(
+                    Actions.fadeIn(0.22f),
+                    Actions.scaleTo(1f, 1f, 0.24f)
+            ));
+            group.addActor(zomboss);
+            return;
+        }
+
         if ("CRAZY DAVE".equals(speaker) && pamPlayer != null) {
             PamEnvironmentActor dave = new PamEnvironmentActor(
                     pamPlayer, DAVE_PAM, "anim_mediumtalk", 0.31f, 0f, -9f);

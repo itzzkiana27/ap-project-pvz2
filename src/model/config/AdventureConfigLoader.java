@@ -126,7 +126,8 @@ final class AdventureConfigLoader {
             Set<PlantCategory> excluded = plantCategories(
                     table.value(row, "excluded_categories"));
             String selectionMode = table.value(row, "selection_mode");
-            if ("BYPASSED".equals(selectionMode)) {
+            if ("BOSS".equals(kind) || "BYPASSED".equals(selectionMode)) {
+                // Zomboss levels are conveyor battles: no pre-battle plant selection.
                 builder.selectionRules(LevelSelectionRules.bypassed());
             } else if ("LOCKED".equals(selectionMode)) {
                 builder.selectionRules(LevelSelectionRules.withForcedPlants(

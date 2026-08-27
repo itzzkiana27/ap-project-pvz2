@@ -5,6 +5,7 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import model.GameEngine;
 import model.enums.ZombieType;
 import model.inGame.zombie.Zombie;
+import model.inGame.boss.ZombossHitboxZombie;
 import pvz.libpvz.pam.PamPlayer;
 
 import java.util.HashMap;
@@ -47,7 +48,7 @@ public final class ZombieActorManager {
         Set<Long> aliveIds = new HashSet<>();
 
         for (Zombie zombie : engine.getZombies()) {
-            if (zombie == null || zombie.isDead()) {
+            if (zombie == null || zombie.isDead() || zombie instanceof ZombossHitboxZombie) {
                 continue;
             }
 

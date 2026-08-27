@@ -9,6 +9,8 @@ import model.enums.TerrainType;
 import model.enums.ZombieType;
 import model.inGame.GameMap;
 import model.inGame.GameOutcome;
+import model.inGame.boss.ZombossHitboxZombie;
+import model.inGame.boss.ZombossState;
 import model.inGame.PlantFoodPickup;
 import model.inGame.Sun;
 import model.inGame.plant.Plant;
@@ -106,9 +108,29 @@ public class GameEngine implements MowerState {
     private AdventureRuleSystem adventureRuleSystem;
 
     private WaveSystem waveSystem;
+    private ZombossState zombossState;
 
     public void setWaveSystem(WaveSystem waveSystem) {
         this.waveSystem = waveSystem;
+    }
+
+    /** Starts the shared two-row Phase-2 Zomboss runtime. */
+    public void startZombossBattle(model.config.GameWorld world) {
+        zombossState = new ZombossState(world);
+        ZombossHitboxZombie upper = new ZombossHitboxZombie(
+                zombossState, zombossState.getTopRow(), zombossState.getX());
+        ZombossHitboxZombie lower = new ZombossHitboxZombie(
+                zombossState, zombossState.getBottomRow(), zombossState.getX());
+        zombies.add(upper);
+        zombies.add(lower);
+        zombossState.attachHitboxes(List.of(upper, lower));
+        recordEvent("Zomboss entered the battlefield occupying rows "
+                + (zombossState.getTopRow() + 1) + " and "
+                + (zombossState.getBottomRow() + 1) + ".");
+    }
+
+    public ZombossState getZombossState() {
+        return zombossState;
     }
 
     /**
@@ -471,6 +493,9 @@ public class GameEngine implements MowerState {
         tickFallingSuns(deltaSeconds);
         tickPlantFoodPickups(deltaSeconds);
         projectiles.removeIf(projectile -> !projectile.isActive());
+        if (zombossState != null) {
+            zombossState.tick(this, deltaSeconds);
+        }
         cleanupDeadZombies();
         cleanupDeadPlants();
     }
@@ -665,6 +690,10 @@ public class GameEngine implements MowerState {
     private void cleanupDeadZombies() {
         for (Zombie zombie : new ArrayList<>(zombies)) {
             if (zombie.isDead()) {
+                if (zombie instanceof ZombossHitboxZombie) {
+                    zombies.remove(zombie);
+                    continue;
+                }
                 recordDeath(zombie, false);
                 zombie.handleDeath(this);
                 zombies.remove(zombie);

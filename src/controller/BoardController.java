@@ -576,7 +576,8 @@ public class BoardController {
 
     private boolean isConveyorLevel() {
         return adventureState != null
-                && adventureState.getConfig().getSpecialType() == SpecialLevelType.CONVEYOR_BELT;
+                && (adventureState.getConfig().getSpecialType() == SpecialLevelType.CONVEYOR_BELT
+                || adventureState.getConfig().isBossDeferred());
     }
 
     private boolean isFreePreWavePlanting() {
