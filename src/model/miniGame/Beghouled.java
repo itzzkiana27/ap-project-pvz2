@@ -16,6 +16,8 @@ import java.util.regex.Pattern;
 
 /** Three-level Beghouled strategy with match-board state isolated from shared combat. */
 public final class Beghouled extends MiniGame {
+    /** Original spawn frequency multiplied by 1.5 (interval divided by 1.5). */
+    public static final double ZOMBIE_SPAWN_RATE_MULTIPLIER = 1.5;
     private static final Pattern SWAP = Pattern.compile(
             "^swap\\s+plants\\s+-l\\s+\\(\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\)"
                     + "\\s+-l\\s+\\(\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\)$",
@@ -51,19 +53,24 @@ public final class Beghouled extends MiniGame {
                 PlantType.SNOW_PEA);
         return switch (level) {
             case 1 -> new BeghouledLevelRules(
-                    1, 12, 120, 12, 2400, pool,
+                    1, 12, fasterSpawnInterval(120), 12, 2400, pool,
                     List.of(ZombieType.NORMAL, ZombieType.CONEHEAD));
             case 2 -> new BeghouledLevelRules(
-                    2, 18, 90, 24, 2100, pool,
+                    2, 18, fasterSpawnInterval(90), 24, 2100, pool,
                     List.of(ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.BUCKETHEAD, ZombieType.NEWSPAPER_ZOMBIE));
             case 3 -> new BeghouledLevelRules(
-                    3, 24, 60, 40, 1800, pool,
+                    3, 24, fasterSpawnInterval(60), 40, 1800, pool,
                     List.of(ZombieType.CONEHEAD, ZombieType.BUCKETHEAD,
                             ZombieType.KNIGHT, ZombieType.ALL_STAR,
                             ZombieType.GARGANTUAR));
             default -> throw new IllegalArgumentException("Beghouled level must be 1 through 3.");
         };
+    }
+
+    private static int fasterSpawnInterval(int originalTicks) {
+        return Math.max(1, (int) Math.round(
+                originalTicks / ZOMBIE_SPAWN_RATE_MULTIPLIER));
     }
 
     public static Map<PlantType, BeghouledUpgrade> upgrades() {

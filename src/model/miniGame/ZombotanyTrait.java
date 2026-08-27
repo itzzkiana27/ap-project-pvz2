@@ -6,8 +6,8 @@ import model.enums.PlantType;
 public enum ZombotanyTrait {
     PEASHOOTER(PlantType.PEASHOOTER, 1.0),
     WALL_NUT(PlantType.WALL_NUT, 1.0),
-    JALAPENO(PlantType.JALAPENO, 1.0),
-    SQUASH(PlantType.SQUASH, 3.5);
+    JALAPENO(PlantType.JALAPENO, 3.5),
+    SQUASH(PlantType.SQUASH, 1.0);
 
     private final PlantType headPlantType;
     private final double speedMultiplier;

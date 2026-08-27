@@ -736,6 +736,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
     private Group createTraitActor(ZombotanyTrait trait) {
         PlantType headType = plantTypeFor(trait);
         Group group = new Group();
+        group.setName(trait.name());
         group.setTouchable(Touchable.disabled);
         String path = pamPlayer == null ? null
                 : PlantAnimationCatalog.resolveExistingPamPath(headType, pamRoot);
@@ -745,6 +746,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                     PlantAnimationCatalog.clipName(headType, PlantAnimationState.IDLE),
                     .36f, 0f, 0f);
             head.setName("trait-animation");
+            head.setMirroredX(trait == ZombotanyTrait.PEASHOOTER);
             head.setIdleClips(PlantAnimationCatalog.idleClipSequence(headType));
             head.resumeIdleCycle();
             head.setTouchable(Touchable.disabled);
@@ -754,6 +756,9 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
             if (texture != null) {
                 Image head = new Image(texture);
                 head.setScaling(Scaling.fit);
+                if (trait == ZombotanyTrait.PEASHOOTER) {
+                    head.setScaleX(-1f);
+                }
                 head.setTouchable(Touchable.disabled);
                 group.addActor(head);
             }
@@ -774,6 +779,17 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
         int sequence = zombie.getIntState("ZOMBOTANY_ATTACK_SEQUENCE", 0);
         int rendered = renderedTraitAttacks.getOrDefault(zombie, 0);
         if (sequence <= rendered) {
+            if (trait == ZombotanyTrait.WALL_NUT) {
+                double hpRatio = zombie.getMaxHealth() <= 0 ? 0d
+                        : zombie.getHp() / (double) zombie.getMaxHealth();
+                String damageClip = PlantAnimationCatalog.damageStageClip(
+                        PlantType.WALL_NUT, hpRatio);
+                if (damageClip != null) {
+                    head.setClip(damageClip);
+                } else {
+                    head.resumeIdleCycle();
+                }
+            }
             return;
         }
         renderedTraitAttacks.put(zombie, sequence);
@@ -797,6 +813,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                 cell.y + cell.height * .78f, width, height);
         for (Actor child : actor.getChildren()) {
             child.setBounds(0f, 0f, width, height);
+            child.setOrigin(Align.center);
         }
     }
 

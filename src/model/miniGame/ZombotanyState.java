@@ -33,7 +33,11 @@ import java.util.Set;
 public final class ZombotanyState {
     public static final int JALAPENO_TRIGGER_TICKS = 100;
     public static final int PEASHOOTER_FIRE_INTERVAL_TICKS = 20;
+    public static final int PEA_RELEASE_DELAY_TICKS = 3;
+    public static final int TRAIT_IMPACT_DELAY_TICKS = 5;
     public static final double PEA_SPEED_TILES_PER_SECOND = 3.0;
+    public static final double PEASHOOTER_DAMAGE_MULTIPLIER = 2.0;
+    public static final double WALL_NUT_HEALTH_MULTIPLIER = 8.0;
 
     private final ZombotanyLevelRules rules;
     private final RandomSource random;
@@ -46,6 +50,8 @@ public final class ZombotanyState {
     private final SimulationPlantCombatSystem plantCombat =
             new SimulationPlantCombatSystem();
     private final List<ZombotanyProjectile> projectiles = new ArrayList<>();
+    private final List<PendingPea> pendingPeas = new ArrayList<>();
+    private final List<PendingTraitImpact> pendingTraitImpacts = new ArrayList<>();
     private int spawned;
     private long nextSpawnTick = 1;
     private boolean initialized;
@@ -194,10 +200,12 @@ public final class ZombotanyState {
                 spawn(context, completedTick);
                 nextSpawnTick = completedTick + rules.getSpawnIntervalTicks();
             }
+            resolveTraitImpacts(context, completedTick);
             handleJalapenos(context, completedTick);
-            handleSquashes(context);
+            handleSquashes(context, completedTick);
             firePeas(context, completedTick);
             movePeas(context);
+            launchPendingPeas(context, completedTick);
             plantCombat.tick(context);
         };
     }
@@ -207,6 +215,8 @@ public final class ZombotanyState {
             variants.keySet().removeIf(zombie -> zombie.isDead()
                     || !context.getWorld().getZombies().contains(zombie));
             projectiles.removeIf(projectile -> !projectile.isActive());
+            pendingPeas.removeIf(pea -> pea.zombie().isDead()
+                    || !context.getWorld().getZombies().contains(pea.zombie()));
         };
     }
 
@@ -250,7 +260,9 @@ public final class ZombotanyState {
         double speed = normal.getSpeedTilesPerSecond() * trait.getSpeedMultiplier();
         int eat = normal.getEatDamagePerSecond();
         if (trait == ZombotanyTrait.WALL_NUT) {
-            health = plantRegistry.requireMandatory(PlantType.WALL_NUT).getHp();
+            health = Math.max(
+                    plantRegistry.requireMandatory(PlantType.WALL_NUT).getHp(),
+                    (int) Math.round(normal.getHealth() * WALL_NUT_HEALTH_MULTIPLIER));
         } else if (trait == ZombotanyTrait.SQUASH) {
             eat = 0;
         }
@@ -283,39 +295,39 @@ public final class ZombotanyState {
             }
             state.triggered = true;
             markTraitAttack(zombie);
-            int destroyed = 0;
-            for (int x = 0; x < context.getWorld().getColumns(); x++) {
-                Tile tile = context.getWorld().getBoard().tileAt(x, zombie.getRow());
-                PlantInstance plant = topPlant(tile);
-                if (plant != null) {
-                    destroyPlant(context, plant);
-                    destroyed++;
-                }
-            }
-            context.emit("Jalapeno Zombie burned row " + zombie.getRow()
-                    + " and destroyed " + destroyed + " plant(s).");
+            zombie.putState("SPECIAL_ANIMATION_LOCK", true);
+            pendingTraitImpacts.add(PendingTraitImpact.jalapeno(
+                    zombie, zombie.getRow(),
+                    completedTick + TRAIT_IMPACT_DELAY_TICKS));
+            context.emit("Jalapeno Zombie began igniting row " + zombie.getRow() + ".");
         }
     }
 
-    private void handleSquashes(TickContext context) {
+    private void handleSquashes(TickContext context, long completedTick) {
         for (Map.Entry<ZombieInstance, VariantState> entry : new ArrayList<>(variants.entrySet())) {
             ZombieInstance zombie = entry.getKey();
-            if (entry.getValue().trait != ZombotanyTrait.SQUASH || zombie.isDead()) continue;
+            VariantState state = entry.getValue();
+            if (state.trait != ZombotanyTrait.SQUASH || state.triggered
+                    || zombie.isDead()) continue;
             int x = zombie.getTileX();
             if (x < 0 || x >= context.getWorld().getColumns()) continue;
             PlantInstance plant = topPlant(
                     context.getWorld().getBoard().tileAt(x, zombie.getRow()));
             if (plant == null) continue;
+            state.triggered = true;
             markTraitAttack(zombie);
-            destroyPlant(context, plant);
-            zombie.kill();
-            context.emit("Squash Zombie destroyed itself and " + plant.getType()
+            zombie.putState("SPECIAL_ANIMATION_LOCK", true);
+            pendingTraitImpacts.add(PendingTraitImpact.squash(
+                    zombie, plant, completedTick + TRAIT_IMPACT_DELAY_TICKS));
+            context.emit("Squash Zombie began crushing " + plant.getType()
                     + " at (" + x + ", " + zombie.getRow() + ").");
         }
     }
 
     private void firePeas(TickContext context, long completedTick) {
-        int damage = plantRegistry.requireMandatory(PlantType.PEASHOOTER).getDamage();
+        int damage = Math.max(1, (int) Math.round(
+                plantRegistry.requireMandatory(PlantType.PEASHOOTER).getDamage()
+                        * PEASHOOTER_DAMAGE_MULTIPLIER));
         for (Map.Entry<ZombieInstance, VariantState> entry : variants.entrySet()) {
             ZombieInstance zombie = entry.getKey();
             VariantState state = entry.getValue();
@@ -326,10 +338,70 @@ public final class ZombotanyState {
             }
             state.nextShotTick = completedTick + PEASHOOTER_FIRE_INTERVAL_TICKS;
             markTraitAttack(zombie);
-            projectiles.add(new ZombotanyProjectile(
-                    zombie.getX() - 0.1, zombie.getRow(), damage, PEA_SPEED_TILES_PER_SECOND));
-            context.emit("Peashooter Zombie fired a pea left in row " + zombie.getRow() + ".");
+            pendingPeas.add(new PendingPea(
+                    zombie, damage, completedTick + PEA_RELEASE_DELAY_TICKS));
+            context.emit("Peashooter Zombie began firing left in row " + zombie.getRow() + ".");
         }
+    }
+
+    private void launchPendingPeas(TickContext context, long completedTick) {
+        for (Iterator<PendingPea> iterator = pendingPeas.iterator(); iterator.hasNext();) {
+            PendingPea pending = iterator.next();
+            if (pending.dueTick() > completedTick) continue;
+            iterator.remove();
+            ZombieInstance zombie = pending.zombie();
+            if (zombie.isDead() || !context.getWorld().getZombies().contains(zombie)) continue;
+            projectiles.add(new ZombotanyProjectile(
+                    zombie.getX() - 0.1, zombie.getRow(), pending.damage(),
+                    PEA_SPEED_TILES_PER_SECOND));
+            context.emit("Peashooter Zombie released a pea left in row "
+                    + zombie.getRow() + ".");
+        }
+    }
+
+    private void resolveTraitImpacts(TickContext context, long completedTick) {
+        for (Iterator<PendingTraitImpact> iterator = pendingTraitImpacts.iterator();
+             iterator.hasNext();) {
+            PendingTraitImpact pending = iterator.next();
+            if (pending.dueTick() > completedTick) continue;
+            iterator.remove();
+            ZombieInstance zombie = pending.zombie();
+            zombie.putState("SPECIAL_ANIMATION_LOCK", false);
+            if (pending.kind() == TraitImpactKind.JALAPENO) {
+                int destroyed = destroyRowPlants(context, pending.row());
+                context.emit("Jalapeno Zombie burned row " + pending.row()
+                        + " and destroyed " + destroyed + " plant(s).");
+                continue;
+            }
+            if (zombie.isDead()) continue;
+            PlantInstance plant = pending.plant();
+            if (plant != null && !plant.isDead()
+                    && context.getWorld().getPlants().contains(plant)) {
+                destroyPlant(context, plant);
+                context.emit("Squash Zombie crushed " + plant.getType()
+                        + " at (" + plant.getTileX() + ", " + plant.getTileY() + ").");
+            }
+            zombie.kill();
+        }
+    }
+
+    private int destroyRowPlants(TickContext context, int row) {
+        int destroyed = 0;
+        for (int x = 0; x < context.getWorld().getColumns(); x++) {
+            Tile tile = context.getWorld().getBoard().tileAt(x, row);
+            if (tile == null) continue;
+            PlantInstance stacked = tile.getStackedPlant();
+            PlantInstance support = tile.getSupportPlant();
+            if (stacked != null) {
+                destroyPlant(context, stacked);
+                destroyed++;
+            }
+            if (support != null && context.getWorld().getPlants().contains(support)) {
+                destroyPlant(context, support);
+                destroyed++;
+            }
+        }
+        return destroyed;
     }
 
     private void movePeas(TickContext context) {
@@ -384,10 +456,11 @@ public final class ZombotanyState {
     }
 
     private void destroyPlant(TickContext context, PlantInstance plant) {
+        plant.takeDamage(Integer.MAX_VALUE);
         Tile tile = context.getWorld().getBoard().tileAt(plant.getTileX(), plant.getTileY());
         if (tile != null) {
             if (tile.getStackedPlant() == plant) tile.setStackedPlant(null);
-            else if (tile.getSupportPlant() == plant) tile.clearPlants();
+            else if (tile.getSupportPlant() == plant) tile.setSupportPlant(null);
         }
         context.getWorld().getPlants().remove(plant);
         context.getWorld().removeProducerAt(plant.getTileX(), plant.getTileY());
@@ -433,6 +506,32 @@ public final class ZombotanyState {
             this.trait = trait;
             this.spawnTick = spawnTick;
             this.nextShotTick = spawnTick;
+        }
+    }
+
+    private record PendingPea(ZombieInstance zombie, int damage, long dueTick) { }
+
+    private enum TraitImpactKind { JALAPENO, SQUASH }
+
+    private record PendingTraitImpact(
+            TraitImpactKind kind,
+            ZombieInstance zombie,
+            PlantInstance plant,
+            int row,
+            long dueTick
+    ) {
+        private static PendingTraitImpact jalapeno(
+                ZombieInstance zombie, int row, long dueTick
+        ) {
+            return new PendingTraitImpact(
+                    TraitImpactKind.JALAPENO, zombie, null, row, dueTick);
+        }
+
+        private static PendingTraitImpact squash(
+                ZombieInstance zombie, PlantInstance plant, long dueTick
+        ) {
+            return new PendingTraitImpact(
+                    TraitImpactKind.SQUASH, zombie, plant, zombie.getRow(), dueTick);
         }
     }
 }

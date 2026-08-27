@@ -35,6 +35,7 @@ public final class PamEnvironmentActor extends Actor {
     private float plantFoodPulseRemaining;
     private int plantFoodSequence;
     private boolean plantFoodSequenceInitialized;
+    private boolean mirroredX;
 
     public PamEnvironmentActor(
             PamPlayer player,
@@ -104,6 +105,11 @@ public final class PamEnvironmentActor extends Actor {
 
     public String getClip() {
         return clip;
+    }
+
+    /** Mirrors only this PAM actor around its center without moving its bounds. */
+    public void setMirroredX(boolean mirroredX) {
+        this.mirroredX = mirroredX;
     }
 
 
@@ -190,7 +196,7 @@ public final class PamEnvironmentActor extends Actor {
         }
         float centerX = getX() + getWidth() * 0.5f + xOffset;
         float centerY = getY() + getHeight() * 0.5f + yOffset;
-        float drawScaleX = scale;
+        float drawScaleX = mirroredX ? -scale : scale;
         float drawScaleY = scale;
         if (damageReactionRemaining > 0f) {
             float progress = 1f - damageReactionRemaining / DAMAGE_REACTION_SECONDS;

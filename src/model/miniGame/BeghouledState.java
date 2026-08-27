@@ -3,10 +3,8 @@ package model.miniGame;
 import model.Result;
 import model.enums.PlantType;
 import model.enums.ZombieType;
-import model.inGame.plant.PlantDefinition;
 import model.inGame.plant.PlantRegistry;
 import model.inGame.zombie.ZombieDefinition;
-import model.inGame.zombie.ZombieEffectType;
 import model.inGame.zombie.ZombieRegistry;
 import model.sim.GameOutcome;
 import model.sim.SimulationSystem;
@@ -16,13 +14,13 @@ import model.sim.board.DefaultPlantSpecSource;
 import model.sim.board.PlantInstance;
 import model.sim.board.PlantSpec;
 import model.sim.board.Tile;
+import model.sim.plant.SimulationPlantCombatSystem;
 import model.sim.zombie.ZombieInstance;
 import model.sim.zombie.ZombieSpec;
 import util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,7 +39,8 @@ public final class BeghouledState {
     private final DefaultPlantSpecSource plantSpecs = new DefaultPlantSpecSource(plantRegistry);
     private final Map<PlantType, BeghouledUpgrade> upgrades;
     private final Map<PlantType, PlantType> purchasedConversions = new LinkedHashMap<>();
-    private final Map<String, Long> nextPlantAttackTick = new HashMap<>();
+    private final SimulationPlantCombatSystem plantCombat =
+            new SimulationPlantCombatSystem();
     private final PlantType[][] grid;
     private final int[][] health;
     private final boolean[][] craters;
@@ -76,6 +75,12 @@ public final class BeghouledState {
     }
 
     public BeghouledLevelRules getRules() { return rules; }
+    public int getCompletedMatches() { return completedMatches; }
+    public int getResetCount() { return resetCount; }
+    public boolean isCleanupPhase() { return cleanupPhase; }
+    public PlantType getPlantAt(int x, int y) {
+        return inside(x, y) ? grid[y][x] : null;
+    }
     public boolean isCrater(int x, int y) {
         return inside(x, y) && craters[y][x];
     }
@@ -180,7 +185,10 @@ public final class BeghouledState {
                 spawnZombie(context);
                 nextZombieSpawnTick = completedTick + rules.getZombieSpawnIntervalTicks();
             }
-            attackWithPlants(context);
+            // Use the same authored attack styles, animation markers, release
+            // frames, projectile travel time, melee range and damage timing as
+            // Adventure instead of Beghouled's former instant health subtraction.
+            plantCombat.tick(context);
             if (!cleanupPhase && completedMatches >= rules.getTargetMatches()) {
                 cleanupPhase = true;
                 context.emit("Beghouled match target reached; zombie spawning stopped.");
@@ -202,7 +210,6 @@ public final class BeghouledState {
                         craters[y][x] = true;
                         grid[y][x] = null;
                         health[y][x] = 0;
-                        nextPlantAttackTick.remove(key(x, y));
                         context.emit("A crater formed at (" + x + ", " + y + ").");
                     } else {
                         health[y][x] = plant.getHp();
@@ -457,53 +464,8 @@ public final class BeghouledState {
                 if (damage > 0) plant.takeDamage(damage);
                 world.getBoard().tileAt(x, y).setStackedPlant(plant);
                 world.addPlant(plant);
-                nextPlantAttackTick.putIfAbsent(key(x, y), 1L);
             }
         }
-    }
-
-    private void attackWithPlants(TickContext context) {
-        SimulationWorld world = context.getWorld();
-        long completedTick = context.getCurrentTick() + 1;
-        for (int y = 0; y < grid.length; y++) {
-            for (int x = 0; x < grid[y].length; x++) {
-                if (grid[y][x] == null || craters[y][x]) continue;
-                Tile tile = world.getBoard().tileAt(x, y);
-                PlantInstance plant = tile.getStackedPlant();
-                if (plant == null || !plant.isActive()) continue;
-                String key = key(x, y);
-                long due = nextPlantAttackTick.getOrDefault(key, 1L);
-                if (completedTick < due) continue;
-                PlantDefinition definition = plantRegistry.requireMandatory(plant.getType());
-                int interval = Math.max(1, (int) Math.round(
-                        definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-                nextPlantAttackTick.put(key, completedTick + interval);
-                int damage = definition.getDamage()
-                        * Math.max(1, definition.getDamageProfile().getProjectileCount());
-                if (damage <= 0) continue;
-                ZombieInstance target = nearestTarget(world, x, y);
-                if (target == null) continue;
-                target.takeDamage(damage);
-                String statusSuffix = "";
-                if (plant.getType() == PlantType.SNOW_PEA
-                        || plant.getType() == PlantType.WINTER_MELON) {
-                    target.applyEffect(ZombieEffectType.CHILLED, 2.0, 1);
-                    target.onIceHit();
-                    statusSuffix = " and chilled it for 2.0s";
-                }
-                context.emit(plant.getType() + " hit " + target.getSpec().getName()
-                        + " for " + damage + statusSuffix + ".");
-            }
-        }
-    }
-
-    private ZombieInstance nearestTarget(SimulationWorld world, int x, int row) {
-        ZombieInstance nearest = null;
-        for (ZombieInstance zombie : world.getZombieInstances()) {
-            if (zombie.isDead() || zombie.getRow() != row || zombie.getX() < x) continue;
-            if (nearest == null || zombie.getX() < nearest.getX()) nearest = zombie;
-        }
-        return nearest;
     }
 
     private void spawnZombie(TickContext context) {
@@ -562,8 +524,6 @@ public final class BeghouledState {
     private boolean inside(int x, int y) {
         return y >= 0 && y < grid.length && x >= 0 && x < grid[y].length;
     }
-
-    private String key(int x, int y) { return x + ":" + y; }
 
     private record Cell(int x, int y) { }
     private record Match(List<Cell> cells) { }

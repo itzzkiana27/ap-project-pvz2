@@ -7,6 +7,7 @@ import model.sim.zombie.ZombieCombatSystem;
 import model.sim.zombie.ZombieSpecialSystem;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -38,11 +39,11 @@ public final class BowlingWallnut extends MiniGame {
                             BowlingPlantType.EXPLODE_O_NUT,
                             BowlingPlantType.GIANT_WALL_NUT,
                             BowlingPlantType.BOWLING_WALL_NUT),
-                    List.of(
+                    withTenPercentMoreZombies(List.of(
                             ZombieType.NORMAL, ZombieType.NORMAL,
                             ZombieType.CONEHEAD, ZombieType.NORMAL,
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
-                            ZombieType.NORMAL, ZombieType.CONEHEAD));
+                            ZombieType.NORMAL, ZombieType.CONEHEAD)));
             case 2 -> new WallNutBowlingLevelRules(
                     2, 2, 5, 2, 60, 70, 28, 1300,
                     BOWLING_SPEED_TILES_PER_SECOND,
@@ -52,13 +53,13 @@ public final class BowlingWallnut extends MiniGame {
                             BowlingPlantType.EXPLODE_O_NUT,
                             BowlingPlantType.BOWLING_WALL_NUT,
                             BowlingPlantType.GIANT_WALL_NUT),
-                    List.of(
+                    withTenPercentMoreZombies(List.of(
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.NORMAL, ZombieType.BUCKETHEAD,
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.BUCKETHEAD, ZombieType.NORMAL,
                             ZombieType.CONEHEAD, ZombieType.BUCKETHEAD,
-                            ZombieType.NORMAL, ZombieType.CONEHEAD));
+                            ZombieType.NORMAL, ZombieType.CONEHEAD)));
             case 3 -> new WallNutBowlingLevelRules(
                     3, 1, 5, 1, 70, 50, 52, 1000,
                     BOWLING_SPEED_TILES_PER_SECOND,
@@ -69,7 +70,7 @@ public final class BowlingWallnut extends MiniGame {
                             BowlingPlantType.EXPLODE_O_NUT,
                             BowlingPlantType.BOWLING_WALL_NUT,
                             BowlingPlantType.GIANT_WALL_NUT),
-                    List.of(
+                    withTenPercentMoreZombies(List.of(
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
                             ZombieType.BUCKETHEAD, ZombieType.KNIGHT,
                             ZombieType.NORMAL, ZombieType.CONEHEAD,
@@ -77,10 +78,24 @@ public final class BowlingWallnut extends MiniGame {
                             ZombieType.CONEHEAD, ZombieType.BUCKETHEAD,
                             ZombieType.KNIGHT, ZombieType.GARGANTUAR,
                             ZombieType.CONEHEAD, ZombieType.BUCKETHEAD,
-                            ZombieType.KNIGHT, ZombieType.GARGANTUAR));
+                            ZombieType.KNIGHT, ZombieType.GARGANTUAR)));
             default -> throw new IllegalArgumentException(
                     "Wall-nut Bowling level must be 1 through 3.");
         };
+    }
+
+    /** Adds the closest whole-zombie equivalent of ten percent per level. */
+    private static List<ZombieType> withTenPercentMoreZombies(
+            List<ZombieType> original
+    ) {
+        int targetCount = Math.max(
+                original.size() + 1,
+                (int) Math.round(original.size() * 1.10));
+        List<ZombieType> expanded = new ArrayList<>(original);
+        for (int index = original.size(); index < targetCount; index++) {
+            expanded.add(original.get((index - original.size()) % original.size()));
+        }
+        return List.copyOf(expanded);
     }
 
     @Override

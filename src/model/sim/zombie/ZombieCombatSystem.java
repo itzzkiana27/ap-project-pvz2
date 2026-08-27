@@ -50,7 +50,8 @@ public class ZombieCombatSystem implements SimulationSystem {
     }
 
     private void step(TickContext context, SimulationWorld world, ZombieInstance zombie) {
-        if (zombie.isFrozen()) {
+        if (zombie.isFrozen() || zombie.getBooleanState("SPECIAL_ANIMATION_LOCK")) {
+            zombie.putState("EATING", false);
             return;
         }
         PlantInstance blocker = foremostPlant(world, zombie);
@@ -158,7 +159,11 @@ public class ZombieCombatSystem implements SimulationSystem {
                 zombie.putState("POST_CHARGE", true);
             }
         } else {
-            int perTick = zombie.effectiveEatDamage() / TickContext.TICKS_PER_SECOND;
+            int eatDamage = zombie.effectiveEatDamage();
+            if (eatDamage <= 0) {
+                return;
+            }
+            int perTick = eatDamage / TickContext.TICKS_PER_SECOND;
             plant.takeDamage(Math.max(perTick, 1));
         }
         if (plant.isDead()) {
@@ -172,7 +177,7 @@ public class ZombieCombatSystem implements SimulationSystem {
             if (tile.getStackedPlant() == plant) {
                 tile.setStackedPlant(null);
             } else if (tile.getSupportPlant() == plant) {
-                tile.clearPlants();
+                tile.setSupportPlant(null);
             }
         }
         world.getPlants().remove(plant);
