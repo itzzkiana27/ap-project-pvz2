@@ -99,6 +99,19 @@ public class Zombie implements ZombieRenderable {
         advanceEffects(deltaSeconds);
     }
 
+    /**
+     * Aligns a presentation-only proxy with a simulation zombie whose base HP
+     * is intentionally overridden (for example a Wall-nut-headed Zombotany
+     * zombie). Gameplay zombies never call this method.
+     */
+    public void overrideBaseHealthForPresentation(int baseHealth) {
+        if (baseHealth <= 0 || isDead()) {
+            return;
+        }
+        maxHealth = baseHealth;
+        health = baseHealth;
+    }
+
     public void tick(GameEngine engine, double deltaSeconds) {
         if (deltaSeconds <= 0.0 || isDead()) {
             return;

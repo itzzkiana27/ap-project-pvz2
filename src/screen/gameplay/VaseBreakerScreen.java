@@ -126,6 +126,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
     private Group hudLayer;
     private BattlefieldPauseOutcomeLayer pauseOutcomeLayer;
     private MiniGameMowerLayer mowerLayer;
+    private SimulationPlantActorManager adventurePlantActors;
     private SimulationZombieActorManager adventureZombieActors;
     private PamEnvironmentActor dragGhost;
     private PamEnvironmentActor hoverHighlight;
@@ -154,6 +155,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
     private boolean plantTestingCheatsEnabled;
     private MiniGameBoardController boardController;
     private boolean draggingPlant;
+    // Fallback-only actors retained for reduced asset packs without PAM data.
     private final Map<String, Group> plantActors = new LinkedHashMap<>();
     private final Map<Long, Group> zombieActors = new LinkedHashMap<>();
     private final Map<Long, ZombieType> zombieActorTypes = new LinkedHashMap<>();
@@ -219,16 +221,24 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
 
         entityLayer = fullScreenGroup();
         stage.addActor(entityLayer);
-        if (pamPlayer != null) {
-            adventureZombieActors = new SimulationZombieActorManager(
-                    entityLayer, layout, pamPlayer);
-        }
         pickupLayer = fullScreenGroup();
         pickupLayer.setTouchable(Touchable.disabled);
         stage.addActor(pickupLayer);
         effectLayer = fullScreenGroup();
         effectLayer.setTouchable(Touchable.disabled);
         stage.addActor(effectLayer);
+        if (pamPlayer != null) {
+            adventurePlantActors = new SimulationPlantActorManager(
+                    entityLayer,
+                    effectLayer,
+                    layout,
+                    pamPlayer,
+                    pamTextures,
+                    pamRoot,
+                    this::plantTexture);
+            adventureZombieActors = new SimulationZombieActorManager(
+                    entityLayer, layout, pamPlayer);
+        }
         vaseLayer = fullScreenGroup();
         stage.addActor(vaseLayer);
         vaseBreakLayer = fullScreenGroup();
@@ -1009,6 +1019,12 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
 
     private void syncEntities() {
         SimulationWorld world = session.getSimulation().getWorld();
+        if (adventurePlantActors != null) {
+            // Use the exact plant animation/projectile adapter used by the other
+            // Adventure-backed battlefields. The local renderer below is only a
+            // reduced-asset fallback.
+            adventurePlantActors.sync(world);
+        } else {
         Set<String> livePlants = new HashSet<>();
         for (Object value : new ArrayList<>(world.getPlants())) {
             if (value instanceof PlantInstance plant && !plant.isDead()) {
@@ -1038,6 +1054,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
         renderedPlantAttacks.keySet().removeIf(plant ->
                 plant == null || plant.isDead()
                         || !world.getPlants().contains(plant));
+        }
 
         if (adventureZombieActors != null) {
             adventureZombieActors.sync(world);
@@ -1057,7 +1074,9 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                 return true;
             });
         }
-        spawnProjectileVisuals(world);
+        if (adventurePlantActors == null) {
+            spawnProjectileVisuals(world);
+        }
     }
 
     private void syncPlantAnimation(Group actor, PlantInstance plant) {
@@ -1580,8 +1599,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
     }
 
     private Texture plantTexture(PlantType type) {
-        return loadTexture("ui/collection/plants/"
-                + type.name().toLowerCase(Locale.ROOT) + ".png");
+        return loadTexture(PlantIconCatalog.assetPath(type));
     }
 
     private Texture zombieTexture(ZombieType type) {
@@ -1700,6 +1718,10 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
     @Override
     public void dispose() {
         removeAllSunActors();
+        if (adventurePlantActors != null) {
+            adventurePlantActors.clear();
+            adventurePlantActors = null;
+        }
         if (adventureZombieActors != null) {
             adventureZombieActors.clear();
             adventureZombieActors = null;

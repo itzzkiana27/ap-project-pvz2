@@ -211,8 +211,8 @@ public final class CollectionScreen implements Screen {
 
     private ImageButton imageButton(String normalPath, String downPath) {
         ImageButton.ImageButtonStyle style = new ImageButton.ImageButtonStyle();
-        style.imageUp = new com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable(loadTexture(normalPath));
-        style.imageDown = new com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable(loadTexture(downPath));
+        style.imageUp = new TextureRegionDrawable(loadTexture(normalPath));
+        style.imageDown = new TextureRegionDrawable(loadTexture(downPath));
         style.imageOver = style.imageDown;
         ImageButton button = new ImageButton(style);
         button.getImage().setScaling(Scaling.fit);
@@ -593,7 +593,7 @@ public final class CollectionScreen implements Screen {
     // ---------------------------------------------------------------- assets
 
     private Texture loadPlantIcon(PlantType type) {
-        return loadTexture(PLANT_ICON_ROOT + type.name().toLowerCase() + ".png");
+        return loadTexture(screen.gameplay.PlantIconCatalog.assetPath(type));
     }
 
     private Texture loadZombieIcon(ZombieType type) {

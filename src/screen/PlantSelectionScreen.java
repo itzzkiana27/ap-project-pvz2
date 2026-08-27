@@ -25,7 +25,9 @@ import model.inGame.GameSession;
 import model.inGame.PlantSelection;
 import model.inGame.plant.PlantCollectionView;
 import model.inGame.plant.PlantDefinition;
+import model.miniGame.MiniGameSession;
 import model.user.User;
+import model.utility.TravelLogPage;
 import pvz.skin.PvzSkin;
 
 import java.util.ArrayList;
@@ -86,6 +88,7 @@ public final class PlantSelectionScreen implements Screen {
     private PlantDefinition focusedDefinition;
     // constructor gains a mode flag
     private final boolean scoredGameMode;
+    private final MiniGameSession zombotanySession;
 
     public PlantSelectionScreen(PvzGame game, App app, boolean scoredGameMode) {
         this.game = game;
@@ -94,6 +97,18 @@ public final class PlantSelectionScreen implements Screen {
         this.collectionController = app.getCollectionController();
         this.menuController = app.getMenuController();
         this.scoredGameMode = scoredGameMode;
+        this.zombotanySession = null;
+    }
+
+    /** Zombotany deliberately reuses this Adventure selection screen. */
+    public PlantSelectionScreen(PvzGame game, App app, MiniGameSession zombotanySession) {
+        this.game = game;
+        this.app = app;
+        this.controller = app.getPlantSelectionController();
+        this.collectionController = app.getCollectionController();
+        this.menuController = app.getMenuController();
+        this.scoredGameMode = false;
+        this.zombotanySession = zombotanySession;
     }
 
     // keep the old 2-arg constructor for Adventure call sites that don't pass a flag:
@@ -108,7 +123,9 @@ public final class PlantSelectionScreen implements Screen {
         PvzSkinExtras.ensureDialogStyle(skin);
         toast = new ToastManager(stage, skin);
         Gdx.input.setInputProcessor(stage);
-        if (scoredGameMode) {
+        if (zombotanySession != null) {
+            controller.beginZombotany(zombotanySession);
+        } else if (scoredGameMode) {
             controller.beginScoredGame();
         }
         buildScreen();
@@ -190,6 +207,13 @@ public final class PlantSelectionScreen implements Screen {
         backButton.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
+                if (zombotanySession != null) {
+                    Store.setActiveMiniGameSession(null);
+                    Store.setCurrentMenu(model.enums.MenuName.TRAVEL_LOG);
+                    game.setScreen(new TravelLogScreen(
+                            game, app, TravelLogPage.MINIGAME));
+                    return;
+                }
                 Result<String> result = menuController.exitMenu();
                 if (result.getStatus()) {
                     game.goToScreenForCurrentMenu();
@@ -357,8 +381,8 @@ public final class PlantSelectionScreen implements Screen {
 
     private Table buildEmptySlot() {
         Table slot = new Table();
-        slot.setBackground(new com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable(
-                new com.badlogic.gdx.graphics.g2d.TextureRegion(cardReadyBg())));
+        slot.setBackground(new TextureRegionDrawable(
+                new TextureRegion(cardReadyBg())));
         slot.setColor(1f, 1f, 1f, 0.35f);
         return slot;
     }
@@ -585,6 +609,16 @@ public final class PlantSelectionScreen implements Screen {
     // ---------------------------------------------------------------- actions
 
     private void handleStartGame() {
+        if (zombotanySession != null) {
+            Result<MiniGameSession> started = app.getMiniGameController()
+                    .start(Store.getLoggedInUser());
+            if (!started.getStatus() || started.getData() == null) {
+                toast.showError(started.getMessage());
+                return;
+            }
+            game.openActiveMiniGame();
+            return;
+        }
         if (scoredGameMode) {
             Result<PlantSelection> finished = controller.finishScoredSelection();
             if (!finished.getStatus()) {
@@ -669,7 +703,7 @@ public final class PlantSelectionScreen implements Screen {
     }
 
     private Texture loadPlantIcon(PlantType type) {
-        return loadTexture(PLANT_ICON_ROOT + type.name().toLowerCase(Locale.ROOT) + ".png");
+        return loadTexture(screen.gameplay.PlantIconCatalog.assetPath(type));
     }
 
     private Texture loadTexture(String path) {

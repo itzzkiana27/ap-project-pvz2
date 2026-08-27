@@ -710,8 +710,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
     }
 
     private Texture plantTexture(PlantType type) {
-        return loadTexture("ui/collection/plants/"
-                + type.name().toLowerCase(Locale.ROOT) + ".png");
+        return loadTexture(PlantIconCatalog.assetPath(type));
     }
 
     private void initializePam() {

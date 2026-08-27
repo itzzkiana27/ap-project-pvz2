@@ -17,6 +17,10 @@ import model.inGame.plant.PlantDefinition;
 import model.inGame.plant.PlantRepository;
 import model.level.Level;
 import model.level.LevelSelectionRules;
+import model.miniGame.MiniGameId;
+import model.miniGame.MiniGameLifecycleState;
+import model.miniGame.MiniGameSession;
+import model.miniGame.ZombotanyState;
 import model.user.Settings;
 import model.user.User;
 import service.DomainEventPublisher;
@@ -43,6 +47,7 @@ public class PlantSelectionController {
     private boolean cheatCapacityBypassed;
     // new fields, alongside the existing ones
     private boolean scoredGameMode;
+    private MiniGameSession zombotanySession;
     private static final int SCORED_GAME_CAPACITY = 8;
 
     public PlantSelectionController(PlantRepository plantRepository, UserService userService) {
@@ -74,6 +79,8 @@ public class PlantSelectionController {
         }
 
         this.level = level;
+        this.scoredGameMode = false;
+        this.zombotanySession = null;
         this.selection = new PlantSelection();
         this.cheatCapacityBypassed = false;
         for (PlantType forced : level.getSelectionRules().getForcedPlants()) {
@@ -170,7 +177,7 @@ public class PlantSelectionController {
         if (notInSelection(result)) {
             return result;
         }
-        if (scoredGameMode) {
+        if (scoredGameMode || isZombotanyMode()) {
             result.setStatus(true);
             result.setData(List.of());
             result.appendToMessage("no locked plants for this level");
@@ -234,6 +241,10 @@ public class PlantSelectionController {
         if (type == null) {
             result.appendToMessage("no plant of type \"" + typeToken + "\"");
             return result;
+        }
+
+        if (isZombotanyMode()) {
+            return zombotanyState().addSelectedPlant(type.name());
         }
 
 
@@ -303,6 +314,11 @@ public class PlantSelectionController {
         if (type == null) {
             result.appendToMessage("no plant of type \"" + typeToken + "\"");
             return result;
+        }
+
+
+        if (isZombotanyMode()) {
+            return zombotanyState().removeSelectedPlant(type.name());
         }
 
         if (!selection.contains(type)) {
@@ -395,25 +411,30 @@ public class PlantSelectionController {
 
     /** Phase-2 UI helpers for level-specific plant-selection presentation. */
     public boolean isLockedPlantsLevel() {
-        return level != null && level.getAdventureConfig() != null
+        return !isZombotanyMode() && level != null && level.getAdventureConfig() != null
                 && level.getAdventureConfig().getSpecialType()
                 == model.level.SpecialLevelType.LOCKED_PLANTS;
     }
 
     public boolean isForcedPlant(PlantType type) {
-        return level != null && type != null && level.getSelectionRules().isForced(type);
+        return !isZombotanyMode() && level != null && type != null
+                && level.getSelectionRules().isForced(type);
     }
 
     public Set<PlantType> getForcedPlants() {
-        return level == null ? Set.of() : level.getSelectionRules().getForcedPlants();
+        return level == null || isZombotanyMode()
+                ? Set.of() : level.getSelectionRules().getForcedPlants();
     }
 
     public Set<PlantCategory> getExcludedCategories() {
-        return level == null ? Set.of() : level.getSelectionRules().getExcludedCategories();
+        return level == null || isZombotanyMode()
+                ? Set.of() : level.getSelectionRules().getExcludedCategories();
     }
 
     public int getSelectionCapacity() {
-        return level == null ? LevelSelectionRules.DEFAULT_CAPACITY
+        return isZombotanyMode()
+                ? zombotanyState().getRules().getSelectionCapacity()
+                : level == null ? LevelSelectionRules.DEFAULT_CAPACITY
                 : level.getSelectionRules().getCapacity();
     }
 
@@ -433,6 +454,9 @@ public class PlantSelectionController {
             if (isSelectable(user, type)) {
                 available.add(type);
             }
+        }
+        if (isZombotanyMode()) {
+            return available;
         }
         for (PlantType forced : level.getSelectionRules().getForcedPlants()) {
             if (!available.contains(forced)) {
@@ -536,6 +560,10 @@ public class PlantSelectionController {
         if (scoredGameMode) {
             return user.getCollection().hasPlant(type);
         }
+        if (isZombotanyMode()) {
+            return user.getCollection().hasPlant(type)
+                    && zombotanyState().getAvailablePlants().contains(type);
+        }
         return (user.getCollection().hasPlant(type) || level.getSelectionRules().isForced(type))
                 && level.getSelectionRules().allows(type);
     }
@@ -563,7 +591,7 @@ public class PlantSelectionController {
     }
 
     private boolean notInSelection(Result<?> result) {
-        if (selection == null || (!scoredGameMode && level == null)) {
+        if (selection == null || (!scoredGameMode && level == null && !isZombotanyMode())) {
             result.appendToMessage("plant selection has not been started");
             return true;
         }
@@ -592,12 +620,49 @@ public class PlantSelectionController {
         Result<String> result = new Result<>();
         this.level = null;
         this.scoredGameMode = true;
+        this.zombotanySession = null;
         this.selection = new PlantSelection();
         this.cheatCapacityBypassed = false;
         Store.setCurrentMenu(model.enums.MenuName.PLANT_SELECTION);
         result.setStatus(true);
         result.appendToMessage("selecting plants for today's scored game");
         return result;
+    }
+
+    /** Uses the exact Adventure selection UI with the selected Zombotany attempt. */
+    public Result<String> beginZombotany(MiniGameSession session) {
+        Result<String> result = new Result<>();
+        if (session == null || session.getDefinition() == null
+                || session.getDefinition().getId() != MiniGameId.ZOMBOTANY
+                || session.getState() != MiniGameLifecycleState.SELECTED
+                || !(session.getStrategyState() instanceof ZombotanyState state)) {
+            result.appendToMessage("a selected Zombotany session is required");
+            return result;
+        }
+        this.level = null;
+        this.scoredGameMode = false;
+        this.zombotanySession = session;
+        this.selection = state.getSelection();
+        this.cheatCapacityBypassed = false;
+        Store.setCurrentMenu(model.enums.MenuName.PLANT_SELECTION);
+        result.setStatus(true);
+        result.appendToMessage("selecting plants for Zombotany");
+        return result;
+    }
+
+    public boolean isZombotanyMode() {
+        return zombotanySession != null
+                && zombotanySession.getState() == MiniGameLifecycleState.SELECTED
+                && zombotanySession.getStrategyState() instanceof ZombotanyState;
+    }
+
+    private ZombotanyState zombotanyState() {
+        ZombotanyState state = zombotanySession == null ? null
+                : zombotanySession.getStrategyState(ZombotanyState.class);
+        if (state == null) {
+            throw new IllegalStateException("Zombotany selection is not active.");
+        }
+        return state;
     }
 
     /** Scored-Game counterpart to startGame() — validates and hands back the

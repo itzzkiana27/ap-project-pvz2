@@ -95,6 +95,7 @@ public final class SimulationZombieActorManager {
         Zombie model = new Zombie(
                 definition, source.getRow(), source.getX(),
                 new CompositeZombieBehavior(null, null, List.of()));
+        model.overrideBaseHealthForPresentation(source.getHp());
         ZombieAnimationInfo info = ZombieGraphicsRegistry.resolveAnimation(
                 model, animationInfos);
         if (info == null) {

@@ -911,6 +911,14 @@ public final class TravelLogScreen implements Screen {
                         return;
                     }
 
+                    // Zombotany owns a normal Adventure-style plant-selection
+                    // phase. Open that setup screen before calling start().
+                    if (miniGame.definition().getId()
+                            == model.miniGame.MiniGameId.ZOMBOTANY) {
+                        game.openActiveMiniGame();
+                        return;
+                    }
+
                     Result<MiniGameSession> started =
                             travelController.startMiniGame();
 

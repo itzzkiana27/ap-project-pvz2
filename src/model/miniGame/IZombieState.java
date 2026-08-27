@@ -15,6 +15,7 @@ import model.sim.board.DefaultPlantSpecSource;
 import model.sim.board.PlantInstance;
 import model.sim.board.PlantSpec;
 import model.sim.board.Tile;
+import model.sim.plant.SimulationPlantCombatSystem;
 import model.sim.zombie.ZombieInstance;
 import model.sim.zombie.ZombieSpec;
 import model.inGame.zombie.ZombieEffectType;
@@ -22,7 +23,6 @@ import util.RandomSource;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -37,7 +37,8 @@ public final class IZombieState {
     private final List<SunProducingZombie> producers = new ArrayList<>();
     private final List<PlantInstance> preplacedPlants = new ArrayList<>();
     private final List<ZombieInstance> playerZombies = new ArrayList<>();
-    private final Map<PlantInstance, Long> nextPlantAttackTick = new IdentityHashMap<>();
+    private final SimulationPlantCombatSystem plantCombat =
+            new SimulationPlantCombatSystem();
 
     public IZombieState(IZombieLevelRules rules, SimulationWorld world, RandomSource random) {
         if (rules == null || world == null || random == null
@@ -146,7 +147,8 @@ public final class IZombieState {
     public SimulationSystem tickSystem() {
         return context -> {
             produceSun(context);
-            attackWithPlants(context);
+            plantCombat.tick(context, preplacedPlants,
+                    zombie -> !zombie.getBooleanState("I_ZOMBIE_SUN_PRODUCER"));
             if (isDeadEnd(context.getWorld())) {
                 context.getWorld().setOutcome(GameOutcome.LOST);
                 context.emit("No usable zombie can be afforded and every placed zombie was destroyed.");
@@ -198,10 +200,6 @@ public final class IZombieState {
             tile.setStackedPlant(plant);
             world.addPlant(plant);
             preplacedPlants.add(plant);
-            PlantDefinition definition = plantRegistry.requireMandatory(type);
-            int interval = Math.max(1, (int) Math.round(
-                    definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-            nextPlantAttackTick.put(plant, (long) interval);
         }
     }
 
@@ -234,69 +232,6 @@ public final class IZombieState {
                         + producer.getZombie().getRow() + " produced " + amount + " sun.");
             }
         }
-    }
-
-    private void attackWithPlants(TickContext context) {
-        for (PlantInstance plant : preplacedPlants) {
-            if (!plant.isActive()) {
-                continue;
-            }
-            long due = nextPlantAttackTick.getOrDefault(plant, 0L);
-            if (context.getCurrentTick() + 1 < due) {
-                continue;
-            }
-            PlantDefinition definition = plantRegistry.requireMandatory(plant.getType());
-            int interval = Math.max(1, (int) Math.round(
-                    definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-            nextPlantAttackTick.put(plant, context.getCurrentTick() + 1 + interval);
-            int damage = definition.getDamage()
-                    * Math.max(1, definition.getDamageProfile().getProjectileCount());
-            if (damage <= 0) {
-                continue;
-            }
-            ZombieInstance target = nearestTarget(context.getWorld(), plant);
-            if (target == null) {
-                continue;
-            }
-            plant.putState("LAST_ATTACK_AT",
-                    (context.getCurrentTick() + 1) / (double) TickContext.TICKS_PER_SECOND);
-            plant.putState("LAST_TARGET_X", target.getX());
-            plant.putState("LAST_TARGET_ROW", target.getRow());
-            plant.putState("LAST_PROJECTILE_COUNT", Math.max(1,
-                    definition.getDamageProfile().getProjectileCount()));
-            target.takeDamage(damage);
-            String statusSuffix = "";
-            if (plant.getType() == PlantType.SNOW_PEA) {
-                target.applyEffect(ZombieEffectType.CHILLED, 2.0, 1);
-                target.onIceHit();
-                statusSuffix = " and chilled it for 2.0s";
-            }
-            context.emit(plant.getType().name() + " hit " + target.getSpec().getName()
-                    + " for " + damage + statusSuffix + ".");
-        }
-    }
-
-    private ZombieInstance nearestTarget(SimulationWorld world, PlantInstance plant) {
-        ZombieInstance nearest = null;
-        for (ZombieInstance zombie : world.getZombieInstances()) {
-            if (zombie.isDead() || zombie.getRow() != plant.getTileY()
-                    || zombie.getX() < plant.getTileX()
-                    || zombie.getBooleanState("I_ZOMBIE_SUN_PRODUCER")) {
-                // Sun producers are economy bookkeeping, not battlefield
-                // targets. Otherwise shots are spent on the stationary unit
-                // behind a purchased zombie and the visible attacker appears
-                // immune to damage.
-                continue;
-            }
-            if (plant.getType() == PlantType.BONK_CHOY
-                    && zombie.getX() - plant.getTileX() > 1.25) {
-                continue;
-            }
-            if (nearest == null || zombie.getX() < nearest.getX()) {
-                nearest = zombie;
-            }
-        }
-        return nearest;
     }
 
     private boolean isDeadEnd(SimulationWorld world) {

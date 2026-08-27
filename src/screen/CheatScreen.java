@@ -29,6 +29,7 @@ import pvz.skin.PvzSkin;
 public final class CheatScreen implements Screen {
 
     private final PvzGame game;
+    private final controller.App app;
 
     private Stage stage;
     private Skin skin;
@@ -36,6 +37,7 @@ public final class CheatScreen implements Screen {
 
     public CheatScreen(PvzGame game, controller.App app) {
         this.game = game;
+        this.app = app;
     }
 
     @Override
@@ -89,6 +91,26 @@ public final class CheatScreen implements Screen {
         buttonList.add(
                         zombieLabButton
                 )
+                .width(320f)
+                .padBottom(15f)
+                .row();
+
+        TextButton unlockMiniGamesButton = new TextButton(
+                "UNLOCK ALL MINI-GAMES",
+                skin
+        );
+        unlockMiniGamesButton.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                if (!preparePreviewUser(MenuName.TRAVEL_LOG)) {
+                    return;
+                }
+                model.Result<String> result = app.getMiniGameController()
+                        .cheatUnlockAll(Store.getLoggedInUser());
+                statusLabel.setText(result.getMessage());
+            }
+        });
+        buttonList.add(unlockMiniGamesButton)
                 .width(320f)
                 .padBottom(15f)
                 .row();

@@ -1907,7 +1907,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     }
 
     private Texture loadPlantIcon(PlantType type) {
-        return loadTexture("ui/collection/plants/" + type.name().toLowerCase(Locale.ROOT) + ".png");
+        return loadTexture(PlantIconCatalog.assetPath(type));
     }
 
     @Override
@@ -2171,7 +2171,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             return;
         }
 
-        for (model.inGame.plant.Plant plant : currentEngine.getGameMap().getPlants()) {
+        for (Plant plant : currentEngine.getGameMap().getPlants()) {
             if (plant == null || plant.isDead() || plant.getPosition() == null) {
                 continue;
             }
@@ -2258,7 +2258,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             } catch (NumberFormatException exception) {
                 continue;
             }
-            model.inGame.plant.Plant plant = currentEngine.getGameMap().getTile(row, column).getPrimaryPlant();
+            Plant plant = currentEngine.getGameMap().getTile(row, column).getPrimaryPlant();
             if (plant == null) {
                 continue;
             }

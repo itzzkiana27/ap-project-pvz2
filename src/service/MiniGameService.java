@@ -283,6 +283,9 @@ public final class MiniGameService {
     /** Cheat: unlocks every minigame and all three levels of each, bypassing normal
      *  first-completion progression. Returns true if anything actually changed. */
     public boolean cheatUnlockAllMiniGames(User user) {
+        if (user == null) {
+            return false;
+        }
         boolean changed = false;
         for (MiniGameDefinition definition : catalog.getDefinitions()) {
             MiniGameProgress progress = progressFor(user, definition.getId());

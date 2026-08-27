@@ -15,6 +15,7 @@ import model.sim.TickContext;
 import model.sim.board.DefaultPlantSpecSource;
 import model.sim.board.PlantInstance;
 import model.sim.board.Tile;
+import model.sim.plant.SimulationPlantCombatSystem;
 import model.sim.zombie.ZombieInstance;
 import model.sim.zombie.ZombieSpec;
 import util.RandomSource;
@@ -42,7 +43,8 @@ public final class ZombotanyState {
     private final ZombieRegistry zombieRegistry = ZombieRegistry.getDefault();
     private final DefaultPlantSpecSource plantSpecs = new DefaultPlantSpecSource(plantRegistry);
     private final Map<ZombieInstance, VariantState> variants = new IdentityHashMap<>();
-    private final Map<PlantInstance, Long> nextPlantAttackTick = new IdentityHashMap<>();
+    private final SimulationPlantCombatSystem plantCombat =
+            new SimulationPlantCombatSystem();
     private final List<ZombotanyProjectile> projectiles = new ArrayList<>();
     private int spawned;
     private long nextSpawnTick = 1;
@@ -62,9 +64,13 @@ public final class ZombotanyState {
 
     public ZombotanyLevelRules getRules() { return rules; }
     public PlantSelection getSelection() { return selection; }
+    public Set<PlantType> getAvailablePlants() {
+        return Collections.unmodifiableSet(availablePlants);
+    }
     public List<ZombotanyProjectile> getProjectiles() {
         return Collections.unmodifiableList(projectiles);
     }
+    public int getSpawnedCount() { return spawned; }
     public Map<ZombieInstance, ZombotanyTrait> getVariants() {
         Map<ZombieInstance, ZombotanyTrait> result = new IdentityHashMap<>();
         variants.forEach((zombie, state) -> result.put(zombie, state.trait));
@@ -192,7 +198,7 @@ public final class ZombotanyState {
             handleSquashes(context);
             firePeas(context, completedTick);
             movePeas(context);
-            attackWithPlants(context, completedTick);
+            plantCombat.tick(context);
         };
     }
 
@@ -201,7 +207,6 @@ public final class ZombotanyState {
             variants.keySet().removeIf(zombie -> zombie.isDead()
                     || !context.getWorld().getZombies().contains(zombie));
             projectiles.removeIf(projectile -> !projectile.isActive());
-            nextPlantAttackTick.keySet().removeIf(PlantInstance::isDead);
         };
     }
 
@@ -242,21 +247,30 @@ public final class ZombotanyState {
     ) {
         ZombieDefinition normal = zombieRegistry.requireMandatory(model.enums.ZombieType.NORMAL);
         int health = normal.getHealth();
-        double speed = normal.getSpeedTilesPerSecond();
+        double speed = normal.getSpeedTilesPerSecond() * trait.getSpeedMultiplier();
         int eat = normal.getEatDamagePerSecond();
         if (trait == ZombotanyTrait.WALL_NUT) {
             health = plantRegistry.requireMandatory(PlantType.WALL_NUT).getHp();
         } else if (trait == ZombotanyTrait.SQUASH) {
-            speed *= 3.5;
             eat = 0;
         }
         ZombieSpec spec = ZombieSpec.builder(displayName(trait))
+                // Keep the canonical NORMAL definition attached so the shared
+                // Adventure zombie renderer, hit reactions, death animation,
+                // and registry-derived behavior all remain available. The
+                // trait only overrides the few Zombotany-specific stats below.
+                .definition(normal)
                 .health(health)
                 .speedTilesPerSecond(speed)
                 .eatDamagePerSecond(eat)
                 .waveCost(normal.getWaveCost())
                 .build();
-        return new ZombieInstance(spec, world.getColumns() - 0.01, row);
+        ZombieInstance zombie = new ZombieInstance(
+                spec, world.getColumns() - 0.01, row);
+        // A stable model-side identity prevents presentation code from
+        // guessing the head/ability from speed or health.
+        zombie.putState("ZOMBOTANY_TRAIT", trait.name());
+        return zombie;
     }
 
     private void handleJalapenos(TickContext context, long completedTick) {
@@ -268,6 +282,7 @@ public final class ZombotanyState {
                 continue;
             }
             state.triggered = true;
+            markTraitAttack(zombie);
             int destroyed = 0;
             for (int x = 0; x < context.getWorld().getColumns(); x++) {
                 Tile tile = context.getWorld().getBoard().tileAt(x, zombie.getRow());
@@ -291,6 +306,7 @@ public final class ZombotanyState {
             PlantInstance plant = topPlant(
                     context.getWorld().getBoard().tileAt(x, zombie.getRow()));
             if (plant == null) continue;
+            markTraitAttack(zombie);
             destroyPlant(context, plant);
             zombie.kill();
             context.emit("Squash Zombie destroyed itself and " + plant.getType()
@@ -309,6 +325,7 @@ public final class ZombotanyState {
                 continue;
             }
             state.nextShotTick = completedTick + PEASHOOTER_FIRE_INTERVAL_TICKS;
+            markTraitAttack(zombie);
             projectiles.add(new ZombotanyProjectile(
                     zombie.getX() - 0.1, zombie.getRow(), damage, PEA_SPEED_TILES_PER_SECOND));
             context.emit("Peashooter Zombie fired a pea left in row " + zombie.getRow() + ".");
@@ -319,46 +336,40 @@ public final class ZombotanyState {
         for (ZombotanyProjectile projectile : projectiles) {
             if (!projectile.isActive()) continue;
             projectile.advanceOneTick();
-            if (!projectile.isActive()) continue;
-            int x = (int) Math.floor(projectile.getX());
-            if (x < 0 || x >= context.getWorld().getColumns()) continue;
-            PlantInstance plant = topPlant(
-                    context.getWorld().getBoard().tileAt(x, projectile.getRow()));
-            if (plant == null) continue;
-            plant.takeDamage(projectile.getDamage());
-            projectile.deactivate();
-            context.emit("Peashooter Zombie pea hit " + plant.getType()
-                    + " for " + projectile.getDamage() + ".");
-            if (plant.isDead()) destroyPlant(context, plant);
+            PlantInstance hit = firstPlantCrossedBy(projectile, context.getWorld());
+            if (hit != null) {
+                hit.takeDamage(projectile.getDamage());
+                projectile.deactivate();
+                context.emit("Peashooter Zombie pea hit " + hit.getType()
+                        + " for " + projectile.getDamage() + ".");
+                if (hit.isDead()) destroyPlant(context, hit);
+            } else if (projectile.hasLeftBoard()) {
+                projectile.deactivate();
+            }
         }
     }
 
-    private void attackWithPlants(TickContext context, long completedTick) {
-        for (model.sim.Damageable damageable : new ArrayList<>(context.getWorld().getPlants())) {
-            if (!(damageable instanceof PlantInstance plant) || !plant.isActive()) continue;
-            long due = nextPlantAttackTick.getOrDefault(plant, 1L);
-            if (completedTick < due) continue;
-            PlantDefinition definition = plantRegistry.requireMandatory(plant.getType());
-            int interval = Math.max(1, (int) Math.round(
-                    definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-            nextPlantAttackTick.put(plant, completedTick + interval);
-            int damage = definition.getDamage()
-                    * Math.max(1, definition.getDamageProfile().getProjectileCount());
-            if (damage <= 0) continue;
-            ZombieInstance target = nearestTarget(context.getWorld(), plant);
-            if (target == null) continue;
-            target.takeDamage(damage);
-            context.emit(plant.getType() + " hit " + target.getSpec().getName()
-                    + " for " + damage + ".");
-        }
-    }
-
-    private ZombieInstance nearestTarget(SimulationWorld world, PlantInstance plant) {
-        ZombieInstance nearest = null;
-        for (ZombieInstance zombie : world.getZombieInstances()) {
-            if (zombie.isDead() || zombie.getRow() != plant.getTileY()
-                    || zombie.getX() < plant.getTileX()) continue;
-            if (nearest == null || zombie.getX() < nearest.getX()) nearest = zombie;
+    /** Swept collision prevents a fast left-moving pea from skipping a plant. */
+    private PlantInstance firstPlantCrossedBy(
+            ZombotanyProjectile projectile,
+            SimulationWorld world
+    ) {
+        PlantInstance nearest = null;
+        double nearestCenter = Double.NEGATIVE_INFINITY;
+        double right = projectile.getPreviousX();
+        double left = projectile.getX();
+        for (model.sim.Damageable value : world.getPlants()) {
+            if (!(value instanceof PlantInstance plant) || plant.isDead()
+                    || plant.getTileY() != projectile.getRow()) {
+                continue;
+            }
+            double center = plant.getTileX() + .5;
+            if (center <= right + .05 && center >= left - .05
+                    && (center > nearestCenter
+                    || center == nearestCenter && plant.isStackedOnSupport())) {
+                nearest = plant;
+                nearestCenter = center;
+            }
         }
         return nearest;
     }
@@ -379,9 +390,15 @@ public final class ZombotanyState {
             else if (tile.getSupportPlant() == plant) tile.clearPlants();
         }
         context.getWorld().getPlants().remove(plant);
+        context.getWorld().removeProducerAt(plant.getTileX(), plant.getTileY());
         context.getWorld().recordPlantLost();
         context.emit("Plant " + plant.getType() + " at (" + plant.getTileX()
                 + ", " + plant.getTileY() + ") is destroyed.");
+    }
+
+    private void markTraitAttack(ZombieInstance zombie) {
+        zombie.putState("ZOMBOTANY_ATTACK_SEQUENCE",
+                zombie.getIntState("ZOMBOTANY_ATTACK_SEQUENCE", 0) + 1);
     }
 
     private PlantInstance topPlant(Tile tile) {

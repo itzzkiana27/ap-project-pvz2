@@ -14,6 +14,7 @@ import model.enums.PlantType;
 import model.inGame.projectile.ProjectileFactory;
 import model.sim.SimulationWorld;
 import model.sim.board.PlantInstance;
+import model.sim.plant.SimulationPlantCombatSystem;
 import pvz.libpvz.pam.PamPlayer;
 import pvz.libpvz.textures.TextureBank;
 
@@ -68,7 +69,11 @@ public final class SimulationPlantActorManager {
             if (!(value instanceof PlantInstance plant) || plant.isDead()) {
                 continue;
             }
-            String key = plant.getTileX() + ":" + plant.getTileY();
+            // Support plants and the plant above them occupy the same tile but
+            // are distinct Adventure actors. A coordinate-only key made the
+            // second actor replace the first one every sync.
+            String key = plant.getTileX() + ":" + plant.getTileY() + ":"
+                    + (plant.isStackedOnSupport() ? "stacked" : "support");
             live.add(key);
             String signature = plant.getType() + ":" + restingClip(plant);
             Group actor = actors.get(key);
@@ -167,7 +172,9 @@ public final class SimulationPlantActorManager {
                 plant, Double.NEGATIVE_INFINITY);
         if (attackAt > renderedAt) {
             animation.setClip(PlantAnimationCatalog.attackClipName(plant.getType()));
-            attackVisualUntil.put(plant, System.nanoTime() + 340_000_000L);
+            attackVisualUntil.put(plant, System.nanoTime()
+                    + (long) (ProjectileAssetCatalog.attackWindowSeconds(plant.getType())
+                    * 1_000_000_000L));
             return;
         }
         if (System.nanoTime() < attackVisualUntil.getOrDefault(plant, 0L)) {
@@ -200,6 +207,14 @@ public final class SimulationPlantActorManager {
             return;
         }
         renderedAttacks.put(plant, attackAt);
+        String style = plant.getState(
+                SimulationPlantCombatSystem.ATTACK_STYLE,
+                String.class,
+                SimulationPlantCombatSystem.STYLE_PROJECTILE);
+        if (!SimulationPlantCombatSystem.STYLE_PROJECTILE.equals(style)
+                || !SimulationPlantCombatSystem.usesProjectile(plant.getType())) {
+            return;
+        }
         if (pamPlayer == null || textureBank == null) {
             return;
         }

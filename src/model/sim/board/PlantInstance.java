@@ -154,6 +154,10 @@ public class PlantInstance implements PlantRenderable {
         this.stackedOnSupport = stackedOnSupport;
     }
 
+    public boolean isStackedOnSupport() {
+        return stackedOnSupport;
+    }
+
     public int getFreezeLevel() {
         return freezeLevel;
     }

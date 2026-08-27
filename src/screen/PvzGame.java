@@ -8,6 +8,7 @@ import model.utility.TravelLogPage;
 import screen.gameplay.BowlingWallnutScreen;
 import screen.gameplay.IZombieScreen;
 import screen.gameplay.VaseBreakerScreen;
+import screen.gameplay.ZombotanyScreen;
 
 public final class PvzGame extends Game {
 
@@ -43,7 +44,8 @@ public final class PvzGame extends Game {
         }
     }
 
-    private void openActiveMiniGame() {
+    /** Opens either a running minigame or a strategy-owned setup screen. */
+    public void openActiveMiniGame() {
         MiniGameSession session = Store.getActiveMiniGameSession();
         if (session == null || session.getDefinition() == null) {
             openMiniGameTravelLog();
@@ -54,9 +56,15 @@ public final class PvzGame extends Game {
             case VASE_BREAKER -> setScreen(new VaseBreakerScreen(this, app, session));
             case BOWLING_WALLNUT -> setScreen(new BowlingWallnutScreen(this, app, session));
             case I_ZOMBIE -> setScreen(new IZombieScreen(this, app, session));
-            // These strategies return to the vault until their full Scene2D
-            // presentations are implemented.
-            case BEGHOULED, ZOMBOTANY -> openMiniGameTravelLog();
+            case ZOMBOTANY -> {
+                if (session.getState() == model.miniGame.MiniGameLifecycleState.SELECTED) {
+                    setScreen(new PlantSelectionScreen(this, app, session));
+                } else {
+                    setScreen(new ZombotanyScreen(this, app, session));
+                }
+            }
+            // Beghouled still returns to the vault until its Scene2D board is implemented.
+            case BEGHOULED -> openMiniGameTravelLog();
         }
     }
 

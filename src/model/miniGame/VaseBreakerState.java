@@ -18,6 +18,7 @@ import model.sim.board.PlantInstance;
 import model.sim.board.PlantSpec;
 import model.sim.board.PlantSpecSource;
 import model.sim.board.Tile;
+import model.sim.plant.SimulationPlantCombatSystem;
 import model.sim.zombie.ZombieInstance;
 import model.sim.zombie.ZombieSpec;
 import util.RandomSource;
@@ -25,9 +26,7 @@ import util.RandomSource;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 /** Attempt-local Vasebreaker board state and its isolated rule operations. */
 public final class VaseBreakerState {
@@ -38,8 +37,8 @@ public final class VaseBreakerState {
     private final ZombieRegistry zombieRegistry;
     private final List<Vase> vases;
     private final List<SeedPacket> packets = new ArrayList<>();
-    private final Map<PlantInstance, Integer> remainingAttackTicks =
-            new IdentityHashMap<>();
+    private final SimulationPlantCombatSystem plantCombat =
+            new SimulationPlantCombatSystem();
     private int nextPacketId = 1;
 
     public VaseBreakerState(
@@ -243,7 +242,7 @@ public final class VaseBreakerState {
     public SimulationSystem tickSystem() {
         return context -> {
             expirePackets(context);
-            attackWithPlants(context);
+            plantCombat.tick(context);
         };
     }
 
@@ -364,84 +363,6 @@ public final class VaseBreakerState {
                 context.emit("seed packet " + packet.getId() + " expired");
             }
         }
-    }
-
-    private void attackWithPlants(TickContext context) {
-        for (Object damageable : new ArrayList<>(context.getWorld().getPlants())) {
-            if (!(damageable instanceof PlantInstance plant) || !plant.isActive()) {
-                continue;
-            }
-            plant.advanceAge(1.0 / TickContext.TICKS_PER_SECOND);
-
-            PlantDefinition definition = plantRegistry.findByType(plant.getType());
-            if (definition == null || definition.getDamage() <= 0) {
-                continue;
-            }
-
-            ZombieInstance target = nearestThreat(context.getWorld(), plant);
-            if (target == null) {
-                continue;
-            }
-
-            int plantFoodShots = plant.getState(
-                    "PLANT_FOOD_SHOTS_REMAINING", Integer.class, 0);
-            int normalIntervalTicks = Math.max(1, (int) Math.round(
-                    definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-            int intervalTicks = plantFoodShots > 0
-                    ? 1
-                    : normalIntervalTicks;
-
-            if (plantFoodShots <= 0) {
-                // Adventure advances this timer only while a valid target is
-                // present. Time spent with an empty lane must not pre-charge it.
-                int remaining = remainingAttackTicks.getOrDefault(
-                        plant, intervalTicks) - 1;
-                if (remaining > 0) {
-                    remainingAttackTicks.put(plant, remaining);
-                    continue;
-                }
-            }
-            remainingAttackTicks.put(plant, intervalTicks);
-
-            int damage = definition.getDamage()
-                    * Math.max(1, definition.getDamageProfile().getProjectileCount());
-            plant.markAttacked();
-            plant.putState("LAST_TARGET_X", target.getX());
-            plant.putState("LAST_TARGET_ROW", target.getRow());
-            plant.putState("LAST_PROJECTILE_COUNT",
-                    Math.max(1, definition.getDamageProfile().getProjectileCount()));
-            if (plantFoodShots > 0) {
-                plant.putState("PLANT_FOOD_SHOTS_REMAINING", plantFoodShots - 1);
-                if (plantFoodShots == 1) {
-                    plant.putState("PLANT_FOOD_TRIGGERED", false);
-                    remainingAttackTicks.put(plant, normalIntervalTicks);
-                }
-            }
-            target.takeDamage(damage);
-            if (plant.getType() == PlantType.SNOW_PEA && !target.isDead()) {
-                target.applyEffect(ZombieEffectType.CHILLED, 5.0, 0);
-            }
-            context.emit(plant.getType().name() + " hit " + target.getSpec().getName()
-                    + " for " + damage);
-        }
-
-        remainingAttackTicks.keySet().removeIf(plant ->
-                plant == null || plant.isDead()
-                        || !context.getWorld().getPlants().contains(plant));
-    }
-
-    private ZombieInstance nearestThreat(SimulationWorld world, PlantInstance plant) {
-        ZombieInstance nearest = null;
-        for (ZombieInstance zombie : world.getZombieInstances()) {
-            if (zombie.isDead() || zombie.getRow() != plant.getTileY()
-                    || zombie.getX() < plant.getTileX()) {
-                continue;
-            }
-            if (nearest == null || zombie.getX() < nearest.getX()) {
-                nearest = zombie;
-            }
-        }
-        return nearest;
     }
 
     private static final class Content {
