@@ -19,6 +19,9 @@ public class MeleeBehavior extends AbstractTimedBehavior {
 
     @Override
     public void tick(Plant plant, GameEngine engine, double deltaSeconds) {
+        if (mode == Mode.BONK_CHOY && tickBonkPlantFood(plant, engine)) {
+            return;
+        }
         if (!hasTarget(plant, engine) || !ready(plant, deltaSeconds, plant.getStats().getActionInterval())) {
             return;
         }
@@ -26,6 +29,23 @@ public class MeleeBehavior extends AbstractTimedBehavior {
     }
 
     private static final double BONK_CHOY_RANGE = 1.5;
+
+    /*
+     * PvZ2 Bonk Choy Plant Food is a real multi-second flurry.  The supplied
+     * PAM has exactly 1.0 s plantfood_on + 1.0 s plantfood + 0.333 s
+     * plantfood_off, so gameplay damage must be spread across the first two
+     * seconds instead of being dumped into one simulation tick.
+     *
+     * The retail animation represents 25 rapid hits.  Keep that visual cadence
+     * while preserving the course project's existing balance: the old model
+     * dealt 9x Bonk Choy's upgraded punch damage to every zombie in the 3x3.
+     */
+    private static final String BONK_PF_ACTIVE = "BONK_CHOY_PF_ACTIVE";
+    private static final String BONK_PF_STARTED_AT = "BONK_CHOY_PF_STARTED_AT";
+    private static final String BONK_PF_EMITTED = "BONK_CHOY_PF_EMITTED";
+    private static final int BONK_PF_HIT_COUNT = 25;
+    private static final double BONK_PF_DAMAGE_MULTIPLIER = 9.0;
+    private static final double BONK_PF_ACTIVE_SECONDS = 2.0;
 
     private boolean hasTarget(Plant plant, GameEngine engine) {
         if (mode == Mode.PHAT_BEET) {
@@ -82,12 +102,63 @@ public class MeleeBehavior extends AbstractTimedBehavior {
     @Override
     public void onPlantFood(Plant plant, GameEngine engine) {
         if (mode == Mode.BONK_CHOY) {
-            for (int i = 0; i < 9; i++) {
-                engine.damageArea(plant.getPosition(), 1, 1,
-                        boostedDamage(plant, engine), DamageType.NORMAL);
-            }
-        } else {
-            attack(plant, engine, 9.0);
+            // Do not apply all Plant Food damage immediately.  Arm the flurry
+            // and let tickBonkPlantFood() deliver the punches in sync with the
+            // authored plantfood_on/plantfood animation.
+            plant.putState(BONK_PF_ACTIVE, true);
+            plant.putState(BONK_PF_STARTED_AT, plant.getAgeSeconds());
+            plant.putState(BONK_PF_EMITTED, 0);
+            return;
         }
+        attack(plant, engine, 9.0);
+    }
+
+    /** Returns true while Bonk Choy's Plant Food sequence owns its attacks. */
+    private boolean tickBonkPlantFood(Plant plant, GameEngine engine) {
+        if (!plant.getBooleanState(BONK_PF_ACTIVE)) {
+            return false;
+        }
+
+        double startedAt = plant.getState(
+                BONK_PF_STARTED_AT, Double.class, plant.getAgeSeconds());
+        double elapsed = Math.max(0.0, plant.getAgeSeconds() - startedAt);
+        double progress = Math.min(1.0, elapsed / BONK_PF_ACTIVE_SECONDS);
+        int wanted = Math.min(BONK_PF_HIT_COUNT,
+                (int) Math.floor(BONK_PF_HIT_COUNT * progress + 1e-9));
+        emitBonkPlantFoodHits(plant, engine, wanted);
+
+        if (elapsed + 1e-9 < BONK_PF_ACTIVE_SECONDS) {
+            return true;
+        }
+
+        // A large fixed delta (game speed 3 / a stalled render frame) must not
+        // drop the tail of the barrage.
+        emitBonkPlantFoodHits(plant, engine, BONK_PF_HIT_COUNT);
+        plant.putState(BONK_PF_ACTIVE, false);
+        plant.putState(BONK_PF_STARTED_AT, null);
+        plant.putState(BONK_PF_EMITTED, null);
+        plant.resetTimer(getClass().getName() + ".action");
+        return true;
+    }
+
+    private void emitBonkPlantFoodHits(
+            Plant plant, GameEngine engine, int wantedCount
+    ) {
+        int emitted = plant.getState(BONK_PF_EMITTED, Integer.class, 0);
+        int totalDamage = Math.max(0, (int) Math.round(
+                boostedDamage(plant, engine) * BONK_PF_DAMAGE_MULTIPLIER));
+        int damagePerHit = totalDamage / BONK_PF_HIT_COUNT;
+        int remainder = totalDamage % BONK_PF_HIT_COUNT;
+
+        while (emitted < wantedCount) {
+            // Distribute the old 9x damage budget over 25 visual punches so the
+            // animation becomes authentic without silently rebalance the level.
+            int damage = damagePerHit + (emitted < remainder ? 1 : 0);
+            if (damage > 0) {
+                engine.damageArea(plant.getPosition(), 1, 1, damage, DamageType.NORMAL);
+            }
+            emitted++;
+        }
+        plant.putState(BONK_PF_EMITTED, emitted);
     }
 }

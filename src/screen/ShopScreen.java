@@ -192,8 +192,10 @@ public final class ShopScreen implements Screen {
             return group;
         }
 
-        // Keep the catalogue comfortably below the title area.
-        float rowY = PANEL_Y + 10f;
+        // Keep the catalogue vertically centered in the usable brown panel area.
+        // The compact cards are ~254 px tall, so this leaves balanced breathing
+        // room above and below instead of pinning them to either edge.
+        float rowY = PANEL_Y + 55f;
 
         // Five-card pages use explicit positioning. This prevents the frames/shadows
         // from visually touching each other and gives the horizontal breathing room
@@ -212,7 +214,7 @@ public final class ShopScreen implements Screen {
             // Only long seed catalogues need horizontal scrolling.
             Table catalogue = new Table();
             catalogue.left();
-            catalogue.defaults().padRight(36f);
+            catalogue.defaults().padRight(30f);
             for (ProductEntry entry : products) {
                 catalogue.add(buildCompactProductCard(entry))
                         .width(PRODUCT_CARD_W).height(PRODUCT_CARD_H);
@@ -223,8 +225,12 @@ public final class ShopScreen implements Screen {
             scroll.setFadeScrollBars(true);
             scroll.setOverscroll(false, false);
             scroll.setClamp(true);
-            scroll.setBounds(PANEL_X + 28f, rowY - 3f,
-                    PANEL_W - 56f, PRODUCT_CARD_H + 16f);
+            // The card itself is now natively compact (the root actor is not
+            // scaled), so the ScrollPane can clip exactly to its real bounds.
+            // This fixes the old bug where the top/title portion of every seed
+            // card was cut away by ScrollPane culling.
+            scroll.setBounds(PANEL_X + 28f, rowY,
+                    PANEL_W - 56f, PRODUCT_CARD_H + 8f);
             group.addActor(scroll);
         }
 
@@ -232,15 +238,35 @@ public final class ShopScreen implements Screen {
     }
 
     private Actor buildCompactProductCard(ProductEntry entry) {
-        Group wrapper = new Group();
-        wrapper.setSize(PRODUCT_CARD_W, PRODUCT_CARD_H);
+        /*
+         * Do not scale the root card actor. A scaled root inside a Table/ScrollPane
+         * still reports its unscaled 194x390 layout bounds to Scene2D, so the
+         * ScrollPane culls the upper part of the card even though the visual card
+         * is only ~126x254. That is exactly what produced the screenshots where
+         * the product title and upper artwork disappeared.
+         *
+         * Instead, make the root Stack genuinely compact and scale only the
+         * internal 194x390 content group. The background is laid out directly at
+         * compact size, while all existing child coordinates stay untouched.
+         */
+        Stack fullCard = (Stack) buildProductCard(entry);
+        Actor background = fullCard.getChildren().get(0);
+        Actor content = fullCard.getChildren().get(1);
+        background.remove();
+        content.remove();
 
-        Actor card = buildProductCard(entry);
-        card.setBounds(0f, 0f, 194f, 390f);
-        card.setOrigin(0f, 0f);
-        card.setScale(PRODUCT_CARD_SCALE);
-        wrapper.addActor(card);
-        return wrapper;
+        Stack compact = new Stack();
+        compact.setSize(PRODUCT_CARD_W, PRODUCT_CARD_H);
+        compact.add(background);
+
+        Group contentHost = new Group();
+        contentHost.setSize(PRODUCT_CARD_W, PRODUCT_CARD_H);
+        content.setBounds(0f, 0f, 194f, 390f);
+        content.setOrigin(0f, 0f);
+        content.setScale(PRODUCT_CARD_SCALE);
+        contentHost.addActor(content);
+        compact.add(contentHost);
+        return compact;
     }
 
     private void addCategoryTabs(Group group) {
