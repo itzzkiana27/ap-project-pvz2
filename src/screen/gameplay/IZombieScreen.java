@@ -528,7 +528,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
         if (paused) return;
         // Use the exact Adventure clock. The old Settings speed multiplier
         // accelerated the timer, zombies, plants, projectiles and sun economy.
-        tickAccumulator += Math.min(delta, .25f);
+        tickAccumulator += Math.min(delta * GameplaySettings.gameSpeedMultiplier(), .25f);
         int ticks = (int) (tickAccumulator / TICK_SECONDS);
         if (ticks > 0) {
             ticks = Math.min(ticks, 4);

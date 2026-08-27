@@ -26,6 +26,7 @@ import controller.GreenhouseController;
 import controller.MenuController;
 import controller.ShopController;
 import model.Result;
+import model.enums.MenuName;
 import model.Store;
 import model.enums.PlantType;
 import model.miniGame.GreenHouse;
@@ -446,7 +447,7 @@ public final class GreenhouseScreen implements Screen {
         collection.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                toast.showInfo("Collection shortcut is visual here until its Phase-2 screen is connected.");
+                game.openMenuShortcut(MenuName.COLLECTION);
             }
         });
         left.add(hudIcon(collection, "", 54f, 54f));

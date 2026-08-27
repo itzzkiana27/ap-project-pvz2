@@ -32,6 +32,7 @@ import controller.ScoredGameController;
 import model.Result;
 import model.Store;
 import model.config.AdventureCatalog;
+import model.enums.MenuName;
 import model.config.ChapterCatalog;
 import model.config.GameWorld;
 import model.inGame.GameSession;
@@ -163,7 +164,12 @@ public final class AdventureMenuScreen implements Screen {
                 MAIN_MENU_ASSET_ROOT + "settings_normal.png",
                 MAIN_MENU_ASSET_ROOT + "settings_selected.png"
         );
-        addComingSoonListener(settings, "Settings");
+        settings.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                game.openMenuShortcut(MenuName.SETTINGS);
+            }
+        });
         left.add(hudIcon(settings, "SETTINGS", 58f, 55f));
 
         ImageButton collection = imageButton(
@@ -181,7 +187,6 @@ public final class AdventureMenuScreen implements Screen {
                 }
             }
         });
-        addComingSoonListener(collection, "Collection / Almanac");
         left.add(hudIcon(collection, "COLLECTION", 58f, 55f));
 
         ImageButton greenhouse = imageButton(
@@ -298,10 +303,12 @@ public final class AdventureMenuScreen implements Screen {
                 HUD_ASSET_ROOT + "shop_normal.png",
                 HUD_ASSET_ROOT + "shop_selected.png"
         );
-        addComingSoonListener(
-                shop,
-                "Shop (the Phase-1 route is through Greenhouse; the graphical shortcut is reserved here)"
-        );
+        shop.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                game.openMenuShortcut(MenuName.SHOP);
+            }
+        });
         right.add(hudIcon(shop, "SHOP", 69f, 69f));
         return right;
     }

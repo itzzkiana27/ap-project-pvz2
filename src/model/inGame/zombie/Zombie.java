@@ -37,6 +37,7 @@ public class Zombie implements ZombieRenderable {
     private int health;
     private int direction = -1;
     private double runtimeSpeedMultiplier = 1.0;
+    private double runtimeDamageMultiplier = 1.0;
     private boolean deathHandled;
 
     public Zombie() {
@@ -384,6 +385,21 @@ public class Zombie implements ZombieRenderable {
         runtimeSpeedMultiplier = Math.max(0.0, multiplier);
     }
 
+    /**
+     * Applies the level difficulty once, immediately after a canonical zombie
+     * is created.  Base HP is scaled directly so progress bars and death
+     * thresholds see the real value; attack damage uses a runtime multiplier so
+     * the canonical collection statistics remain unchanged.
+     */
+    public void applyDifficultyScaling(double healthMultiplier, double damageMultiplier) {
+        if (healthMultiplier <= 0.0 || damageMultiplier <= 0.0) {
+            throw new IllegalArgumentException("Difficulty multipliers must be positive.");
+        }
+        maxHealth = Math.max(1, (int) Math.round(maxHealth * healthMultiplier));
+        health = maxHealth;
+        runtimeDamageMultiplier = damageMultiplier;
+    }
+
     public long getId() {
         return id;
     }
@@ -553,7 +569,7 @@ public class Zombie implements ZombieRenderable {
         if (getBooleanState("ENRAGED")) {
             base = (int) Math.round(base * 2.5);
         }
-        return base;
+        return Math.max(1, (int) Math.round(base * runtimeDamageMultiplier));
     }
 
     public boolean isDead() {

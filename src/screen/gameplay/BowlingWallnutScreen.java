@@ -679,7 +679,7 @@ public final class BowlingWallnutScreen implements Screen,
         }
         // Bowling is intentionally paced 25% above Adventure while still using
         // one fixed clock for zombies, balls, conveyor and the countdown.
-        tickAccumulator += Math.min(delta, .25f) * 1.25f;
+        tickAccumulator += Math.min(delta * GameplaySettings.gameSpeedMultiplier(), .25f) * 1.25f;
         int ticks = (int) (tickAccumulator / TICK_SECONDS);
         if (ticks > 0) {
             ticks = Math.min(ticks, 4);

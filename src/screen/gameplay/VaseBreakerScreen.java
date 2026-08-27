@@ -1478,7 +1478,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
         // Keep the simulation clock identical to Adventure: ten fixed ticks
         // per real second, with a four-tick catch-up cap.  Multiplying this by
         // Settings.gameSpeed made every mini-game system run up to 3x faster.
-        tickAccumulator += Math.min(delta, .25f);
+        tickAccumulator += Math.min(delta * GameplaySettings.gameSpeedMultiplier(), .25f);
         int ticks = (int) (tickAccumulator / TICK_SECONDS);
         if (ticks > 0) {
             ticks = Math.min(ticks, 4);

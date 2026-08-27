@@ -118,7 +118,7 @@ public class WaveSystem {
     }
 
     private List<Zombie> spawnWave(GameEngine engine, int waveNumber) {
-        int targetCost = config.costOfWave(waveNumber);
+        int targetCost = engine.difficultyAdjustedWaveBudget(config.costOfWave(waveNumber));
         Random random = engine.getRandom();
         RandomSource randomSource = RandomSourceAdapter.wrap(random); // ← اصلاح شد
 

@@ -505,6 +505,9 @@ public class PlantSelectionController {
 
     private GameEngine createSimulation(User user) {
         GameEngine engine = new GameEngine();// یا سازنده‌ای که random/seed می‌گیره، اگه لازمه
+        // Snapshot difficulty before initialization so even chapter-preplaced
+        // zombies receive the same scaling as later wave spawns.
+        engine.setDifficultyLevel(difficultyOf(user));
         System.out.println(level.getAdventureConfig().getName());
         System.out.println(level.getAdventureConfig().getSpecialType());
         AdventureInitializer.initialize(engine, level.getAdventureConfig(), user, randomSource);

@@ -982,7 +982,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
         if (paused) {
             return;
         }
-        tickAccumulator += Math.min(delta, .25f);
+        tickAccumulator += Math.min(delta * GameplaySettings.gameSpeedMultiplier(), .25f);
         int ticks = (int) (tickAccumulator / TICK_SECONDS);
         if (ticks > 0) {
             ticks = Math.min(ticks, 4);

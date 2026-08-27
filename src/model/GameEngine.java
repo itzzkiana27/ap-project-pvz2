@@ -1,6 +1,7 @@
 package model;
 
 import model.enums.DamageType;
+import model.config.DifficultyScaling;
 import model.enums.ObstacleType;
 import model.enums.PlantCategory;
 import model.enums.PlantType;
@@ -63,6 +64,7 @@ public class GameEngine implements MowerState {
     private int plantFood;
     public static final int MAX_PLANT_FOOD = 3;
     private boolean cooldownsDisabled;
+    private int difficultyLevel = DifficultyScaling.NEUTRAL_DIFFICULTY;
     public static final int TICKS_PER_SECOND = 10;
 
     private GameOutcome outcome = GameOutcome.RUNNING;
@@ -107,6 +109,42 @@ public class GameEngine implements MowerState {
 
     public void setWaveSystem(WaveSystem waveSystem) {
         this.waveSystem = waveSystem;
+    }
+
+    /**
+     * Applies the difficulty snapshot captured when the level starts.  Keeping
+     * the value on the engine means every zombie spawned later (waves, chapter
+     * mechanics, or debug spawning) receives the same gameplay scaling.
+     */
+    public void setDifficultyLevel(int difficultyLevel) {
+        // The scaling helper owns the accepted range and throws a useful error.
+        DifficultyScaling.zombieHealthMultiplier(difficultyLevel);
+        this.difficultyLevel = difficultyLevel;
+    }
+
+    public int getDifficultyLevel() {
+        return difficultyLevel;
+    }
+
+    /** Real-time speed multiplier contributed by the Phase-1 difficulty setting. */
+    public double getDifficultyGameSpeedMultiplier() {
+        return DifficultyScaling.gameSpeedMultiplier(difficultyLevel);
+    }
+
+    /**
+     * Converts the configured wave budget into its difficulty-adjusted budget.
+     * Higher difficulty makes each notional zombie cheaper, so the same wave
+     * pressure is represented by a larger composition budget; lower difficulty
+     * does the reverse.  Keep the result on the 50-point grid used by all
+     * canonical zombie wave costs so WaveComposer remains composable.
+     */
+    public int difficultyAdjustedWaveBudget(int baseBudget) {
+        if (baseBudget <= 0) {
+            return baseBudget;
+        }
+        double costMultiplier = DifficultyScaling.waveCostMultiplier(difficultyLevel);
+        double adjusted = baseBudget / Math.max(0.01, costMultiplier);
+        return Math.max(50, (int) (Math.round(adjusted / 50.0) * 50));
     }
 
 
@@ -440,7 +478,12 @@ public class GameEngine implements MowerState {
     private void tickFallingSuns(double deltaSeconds) {
         if (skySunEnabled) {
             secondsSinceSkySunSpawn += deltaSeconds;
-            double interval = SunDropSchedule.intervalSeconds(elapsedSeconds);
+            // Higher difficulty lowers the sun appearance rate; lower
+            // difficulty raises it.  Convert the rate multiplier to an interval
+            // multiplier so a smaller rate produces a longer wait.
+            double sunRate = DifficultyScaling.skySunRateMultiplier(difficultyLevel);
+            double interval = SunDropSchedule.intervalSeconds(elapsedSeconds)
+                    / Math.max(0.01, sunRate);
             if (secondsSinceSkySunSpawn >= interval) {
                 spawnSkySun();
                 secondsSinceSkySunSpawn -= interval;
@@ -672,6 +715,10 @@ public class GameEngine implements MowerState {
             throw new IllegalArgumentException("Zombie spawn position is outside the map.");
         }
         Zombie zombie = zombieFactory.create(type, row, x);
+        zombie.applyDifficultyScaling(
+                DifficultyScaling.zombieHealthMultiplier(difficultyLevel),
+                DifficultyScaling.zombieDamageMultiplier(difficultyLevel)
+        );
         addZombie(zombie);
         return zombie;
     }

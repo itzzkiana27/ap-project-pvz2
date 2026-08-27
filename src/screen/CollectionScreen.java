@@ -236,6 +236,10 @@ public final class CollectionScreen implements Screen {
      *  knows COLLECTION exits back to GAME, so defer to it instead of
      *  hardcoding the destination here. */
     private void goBackToAdventure() {
+        if (game.returnFromMenuShortcut()) {
+            return;
+        }
+
         Result<String> result = menuController.exitMenu();
         if (result.getStatus()) {
             game.goToScreenForCurrentMenu();

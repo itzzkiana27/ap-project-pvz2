@@ -117,6 +117,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private BattlefieldTheme theme;
     private BattlefieldLayout layout;
     private BattlefieldEnvironmentLayer environmentLayer;
+    private Group settingsGridLayer;
     private BattlefieldDarkAgesStateLayer darkAgesStateLayer;
     private BattlefieldFrostbiteStateLayer frostbiteStateLayer;
     private BattlefieldChapterEffects chapterEffects;
@@ -431,6 +432,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 loadTexture("ui/gameplay/dark_ages/necromancy_active_sigil.png"),
                 pamPlayer, pamRoot);
         stage.addActor(chapterEffects.rearLayer());
+
+        // Draw the optional red grid above every terrain/chapter overlay but
+        // below plants and zombies so it stays readable without covering them.
+        settingsGridLayer = buildSettingsGridLayer();
+        stage.addActor(settingsGridLayer);
 
         entityLayer = new Group();
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
@@ -1056,6 +1062,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         );
 
         GameEngine freshEngine = new GameEngine();
+        freshEngine.setDifficultyLevel(previous.getDifficulty());
         if (previous.getLevel().getAdventureConfig() != null) {
             AdventureInitializer.initialize(
                     freshEngine,
@@ -1088,6 +1095,56 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         rebuildScene();
     }
 
+    /**
+     * User-selectable speed (1..3) multiplied by the Phase-1 difficulty speed
+     * factor.  Difficulty 3 remains neutral, so the settings value maps exactly
+     * to 1x / 2x / 3x there.
+     */
+    private float gameplayTimeScale() {
+        if (previewMode) {
+            return 1f;
+        }
+        float speed = GameplaySettings.gameSpeedMultiplier();
+        GameEngine liveEngine = engine();
+        float difficultySpeed = liveEngine == null
+                ? 1f
+                : (float) liveEngine.getDifficultyGameSpeedMultiplier();
+        return speed * difficultySpeed;
+    }
+
+    private Group buildSettingsGridLayer() {
+        Group grid = new Group();
+        grid.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+        grid.setTouchable(Touchable.disabled);
+
+        boolean visible = !previewMode && GameplaySettings.isGridVisible();
+        if (!visible || layout == null || whiteTexture == null) {
+            return grid;
+        }
+
+        Rectangle board = layout.boardBounds();
+        final float thickness = 2.2f;
+        final Color red = new Color(0.92f, 0.06f, 0.04f, 0.78f);
+
+        for (int column = 0; column <= BattlefieldLayout.COLUMNS; column++) {
+            float x = board.x + column * layout.cellWidth();
+            Image line = new Image(whiteTexture);
+            line.setColor(red);
+            line.setBounds(x - thickness * 0.5f, board.y, thickness, board.height);
+            line.setTouchable(Touchable.disabled);
+            grid.addActor(line);
+        }
+        for (int row = 0; row <= BattlefieldLayout.ROWS; row++) {
+            float y = board.y + row * layout.cellHeight();
+            Image line = new Image(whiteTexture);
+            line.setColor(red);
+            line.setBounds(board.x, y - thickness * 0.5f, board.width, thickness);
+            line.setTouchable(Touchable.disabled);
+            grid.addActor(line);
+        }
+        return grid;
+    }
+
     private void advanceGameplay(float delta) {
         if (previewMode || paused || missionIntroActive || outcomeShown
                 || gameplayController == null
@@ -1105,7 +1162,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             return;
         }
 
-        tickAccumulator += Math.min(delta, 0.25f);
+        float scaledDelta = delta * gameplayTimeScale();
+        tickAccumulator += Math.min(scaledDelta, 0.25f);
         int ticks = (int) (tickAccumulator * GameEngine.TICKS_PER_SECOND);
         if (ticks <= 0) {
             return;
@@ -2852,7 +2910,12 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         }
         syncPickups();
         updateSunHoverCollection();
-        stage.act(paused && !outcomeShown ? 0f : delta);
+        float sceneDelta = delta;
+        if (!previewMode && !paused && !missionIntroActive && !outcomeShown
+                && (announcementLayer == null || !announcementLayer.isGameplayBlocked())) {
+            sceneDelta *= gameplayTimeScale();
+        }
+        stage.act(paused && !outcomeShown ? 0f : sceneDelta);
         updateHud();
         updatePointerHighlights();
         stage.draw();

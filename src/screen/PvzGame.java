@@ -3,6 +3,10 @@ package screen;
 import com.badlogic.gdx.Game;
 import controller.App;
 import model.Store;
+import model.enums.MenuName;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
 import model.miniGame.MiniGameSession;
 import model.utility.TravelLogPage;
 import screen.gameplay.BowlingWallnutScreen;
@@ -14,6 +18,17 @@ import screen.gameplay.ZombotanyScreen;
 public final class PvzGame extends Game {
 
     private App app;
+
+    /**
+     * Phase-2 graphical shortcuts can open a menu from places that the original
+     * Phase-1 command graph did not expose (for example Adventure -> Settings).
+     * Keep a tiny origin stack so BACK returns to the screen whose icon was
+     * clicked instead of the menu's Phase-1 default parent.
+     */
+    private final Deque<MenuShortcut> shortcutHistory = new ArrayDeque<>();
+
+    private record MenuShortcut(MenuName source, MenuName destination) {
+    }
 
     @Override
     public void create() {
@@ -43,6 +58,48 @@ public final class PvzGame extends Game {
             case SCORED_GAME -> setScreen(new ScoredGameMenuScreen(this, app));
             default -> setScreen(new RegisterScreen(this, app));
         }
+    }
+
+
+    /**
+     * Opens an already-implemented menu from a Phase-2 HUD shortcut while
+     * remembering where the player came from.  This deliberately does not
+     * change the Phase-1 typed-command MenuGraph.
+     */
+    public void openMenuShortcut(MenuName destination) {
+        if (destination == null) {
+            return;
+        }
+
+        MenuName source = Store.getCurrentMenu();
+        if (source == destination) {
+            return;
+        }
+
+        shortcutHistory.push(new MenuShortcut(source, destination));
+        Store.setCurrentMenu(destination);
+        goToScreenForCurrentMenu();
+    }
+
+    /**
+     * Returns from a graphical shortcut if the current menu was opened through
+     * one.  Screens call this before falling back to their normal MenuController
+     * exit route.
+     */
+    public boolean returnFromMenuShortcut() {
+        if (shortcutHistory.isEmpty()) {
+            return false;
+        }
+
+        MenuShortcut shortcut = shortcutHistory.peek();
+        if (shortcut.destination() != Store.getCurrentMenu()) {
+            return false;
+        }
+
+        shortcutHistory.pop();
+        Store.setCurrentMenu(shortcut.source());
+        goToScreenForCurrentMenu();
+        return true;
     }
 
     /** Opens either a running minigame or a strategy-owned setup screen. */

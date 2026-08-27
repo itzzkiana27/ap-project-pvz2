@@ -371,6 +371,10 @@ public final class SettingsScreen implements Screen {
                     Actor actor
             ) {
 
+                if (game.returnFromMenuShortcut()) {
+                    return;
+                }
+
                 Result<String> result =
                         menuController.exitMenu();
 

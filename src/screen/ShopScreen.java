@@ -626,6 +626,10 @@ public final class ShopScreen implements Screen {
     }
 
     private void navigateBack() {
+        if (game.returnFromMenuShortcut()) {
+            return;
+        }
+
         Result<String> result = menuController.exitMenu();
         if (!result.getStatus() || Store.getCurrentMenu() != MenuName.GREENHOUSE) {
             // Keep the model menu state coherent even if a previous graphical
