@@ -27,6 +27,7 @@ public final class PamZombieActor extends Actor {
     private static final float HIT_REACTION_SECONDS = 0.22f;
     private static final float PIANO_DAMAGE_SECONDS = 1.0f;
     private static final float FALLBACK_DEATH_SECONDS = 0.68f;
+    private static final float CITRON_FLING_SECONDS = 0.72f;
     private static final double FINISH_LINE_WARNING_X = 1.35;
     private static final float GARGANTUAR_SMASH_RATE = 0.80f;
     private static final float RA_STEAL_ANIMATION_HOLD_SECONDS = 1.15f;
@@ -299,7 +300,15 @@ public final class PamZombieActor extends Actor {
         float deathRotation = 0f;
         float deathScaleX = 1f;
         float deathScaleY = 1f;
-        if (deathAnimationStarted && !deathUsesDedicatedClip) {
+        if (deathAnimationStarted && zombie.getBooleanState("CITRON_PLANT_FOOD_FLUNG")) {
+            float progress = deathProgress();
+            centerX += getWidth() * 2.65f * progress;
+            centerY += getHeight() * 1.15f
+                    * MathUtils.sin(progress * MathUtils.PI);
+            deathRotation = -zombie.getDirection() * 620f * progress;
+            deathScaleX = 1f - 0.18f * progress;
+            deathScaleY = 1f - 0.18f * progress;
+        } else if (deathAnimationStarted && !deathUsesDedicatedClip) {
             // A handful of PAMs do not expose a die/death clip. Do not leave
             // those zombies standing in an idle pose after reaching zero HP:
             // give them a short presentation-only collapse while the manager
@@ -2201,6 +2210,16 @@ public final class PamZombieActor extends Actor {
         deathAnimationStarted = true;
         hitReactionRemaining = 0f;
         visibilityBuilt = false;
+
+        if (zombie.getBooleanState("CITRON_PLANT_FOOD_FLUNG")) {
+            // Keep the current live pose and throw the actor off the board
+            // instead of switching to an ordinary death animation.
+            stateTime = 0f;
+            deathUsesDedicatedClip = false;
+            deathAnimationDuration = CITRON_FLING_SECONDS;
+            return;
+        }
+
         currentClip = chooseClip();
         stateTime = 0f;
 

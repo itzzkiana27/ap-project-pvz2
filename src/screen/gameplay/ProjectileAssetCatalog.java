@@ -109,6 +109,11 @@ public final class ProjectileAssetCatalog {
             "idle",
             0.52f
     );
+    private static final VisualSpec CITRON_PLANT_FOOD = new VisualSpec(
+            "768/FULL/EFFECTS/CITRON_PLANTFOOD_ORB/CITRON_PLANTFOOD_ORB.PAM",
+            "Plantfood_Citron_Plasma_Orb",
+            0.92f
+    );
     private static final VisualSpec CAULIPOWER = new VisualSpec(
             "768/INITIAL/EFFECTS/CAULIPOWER_PROJECTILE/CAULIPOWER_PROJECTILE.PAM",
             "animation",
@@ -128,6 +133,48 @@ public final class ProjectileAssetCatalog {
             "768/FULL/EFFECTS/BOWLINGBULB_PROJECTILE3/BOWLINGBULB_PROJECTILE3.PAM",
             "animation",
             0.56f
+    );
+
+    // Dedicated Plant Food projectile artwork present in the supplied PvZ2 pack.
+    private static final VisualSpec REPEATER_GIANT_PEA = new VisualSpec(
+            "768/INITIAL/EFFECTS/REPEATER_PLANTFOOD_GIANTPEA/"
+                    + "REPEATER_PLANTFOOD_GIANTPEA.PAM",
+            "animation", 0.88f
+    );
+    private static final VisualSpec PEA_POD_GIANT_PEA = new VisualSpec(
+            "768/FULL/EFFECTS/PEAPOD_PLANTFOOD_GIANTPEA/"
+                    + "PEAPOD_PLANTFOOD_GIANTPEA.PAM",
+            "animation", 0.88f
+    );
+    private static final VisualSpec CACTUS_PLANT_FOOD = new VisualSpec(
+            "768/INITIAL/EFFECTS/CACTUS_PROJECTILE_PLANTFOOD/"
+                    + "CACTUS_PROJECTILE_PLANTFOOD.PAM",
+            "idle", 0.72f
+    );
+    private static final VisualSpec CABBAGE_PLANT_FOOD = new VisualSpec(
+            "768/INITIAL/EFFECTS/CABBAGEPULT_PLANTFOOD_PROJECTILE/"
+                    + "CABBAGEPULT_PLANTFOOD_PROJECTILE.PAM",
+            "plantfood_cabbage", 0.78f
+    );
+    private static final VisualSpec BOWLING_PLANT_FOOD = new VisualSpec(
+            "768/FULL/EFFECTS/BOWLINGBULB_PLANTFOOD_PROJECTILE/"
+                    + "BOWLINGBULB_PLANTFOOD_PROJECTILE.PAM",
+            "animation", 0.82f
+    );
+    private static final VisualSpec STARFRUIT_PLANT_FOOD = new VisualSpec(
+            "768/INITIAL/EFFECTS/STARFRUIT_PROJECTILE_PLANTFOOD/"
+                    + "STARFRUIT_PROJECTILE_PLANTFOOD.PAM",
+            "animation", 0.66f
+    );
+    private static final VisualSpec GOO_PLANT_FOOD = new VisualSpec(
+            "768/INITIAL/EFFECTS/GOOPEASHOOTER_PLANTFOOD/"
+                    + "GOOPEASHOOTER_PLANTFOOD.PAM",
+            "animation", 0.62f
+    );
+    private static final VisualSpec CAT_TAIL_PLANT_FOOD = new VisualSpec(
+            "768/INITIAL/EFFECTS/HOMING_THISTLE_PLANTFOOD_PROJECTILE/"
+                    + "HOMING_THISTLE_PLANTFOOD_PROJECTILE.PAM",
+            "animation", 0.66f
     );
 
     private ProjectileAssetCatalog() {
@@ -175,6 +222,27 @@ public final class ProjectileAssetCatalog {
 
         PlantType source = projectile.getSourceType();
 
+        // Plant Food shots often have their own authored projectile PAM rather
+        // than being a scaled normal projectile. Giant Repeater shots are
+        // distinguished from the preceding rapid-fire peas by visual scale.
+        if (projectile.isPlantFoodVisual() && source != null) {
+            VisualSpec plantFoodVisual = switch (source) {
+                case REPEATER -> projectile.getVisualScale() > 1.5
+                        ? REPEATER_GIANT_PEA : null;
+                case PEA_POD -> PEA_POD_GIANT_PEA;
+                case CACTUS -> CACTUS_PLANT_FOOD;
+                case CABBAGE_PULT -> CABBAGE_PLANT_FOOD;
+                case BOWLING_BULB -> BOWLING_PLANT_FOOD;
+                case STARFRUIT -> STARFRUIT_PLANT_FOOD;
+                case GOO_PEASHOOTER -> GOO_PLANT_FOOD;
+                case CAT_TAIL -> CAT_TAIL_PLANT_FOOD;
+                default -> null;
+            };
+            if (plantFoodVisual != null) {
+                return plantFoodVisual;
+            }
+        }
+
         // Torchwood-style fire transformation changes the projectile after it
         // leaves the source plant. In the verified reference, transformed
         // pea-family shots switch to the complete T_FIRE_PEA visual.
@@ -193,7 +261,9 @@ public final class ProjectileAssetCatalog {
                         "768/FULL/EFFECTS/ROTORUTABAGA_PROJECTILE1/"
                                 + "ROTORUTABAGA_PROJECTILE1.PAM",
                         "animation", 0.42f);
-                case CITRON -> new VisualSpec(
+                case CITRON -> projectile.getVisualVariant() == 1
+                        ? CITRON_PLANT_FOOD
+                        : new VisualSpec(
                         "768/FULL/EFFECTS/T_CITRON_CITRUS_ORB/"
                                 + "T_CITRON_CITRUS_ORB.PAM",
                         "Citron_Citrus_Orb", 0.66f);
@@ -273,6 +343,25 @@ public final class ProjectileAssetCatalog {
         }
 
         PlantType source = impact.getSourceType();
+
+        if (impact.isPlantFoodVisual() && source != null) {
+            ImpactSpec plantFoodImpact = switch (source) {
+                case CABBAGE_PULT -> new ImpactSpec(
+                        "768/INITIAL/EFFECTS/CABBAGEPULT_PLANTFOOD_PROJECTILE/"
+                                + "CABBAGEPULT_PLANTFOOD_PROJECTILE.PAM",
+                        "plantfood_cabbageExplode", 0.64f, 23.0f / 30.0f);
+                case BOWLING_BULB -> new ImpactSpec(
+                        "768/FULL/EFFECTS/BOWLINGBULB_PLANTFOOD_PROJECTILE/"
+                                + "BOWLINGBULB_PLANTFOOD_PROJECTILE.PAM",
+                        "explosion", 0.72f, 49.0f / 30.0f);
+                default -> null;
+            };
+            if (plantFoodImpact != null) {
+                return impact.isSecondary()
+                        ? secondaryImpact(plantFoodImpact) : plantFoodImpact;
+            }
+        }
+
         if (source == PlantType.KERNEL_PULT) {
             ImpactSpec kernelImpact = impact.isButter()
                     ? new ImpactSpec(
@@ -296,7 +385,12 @@ public final class ProjectileAssetCatalog {
                         "768/FULL/EFFECTS/T_ROTORUTABAGA_PROJECTILE_HIT/"
                                 + "T_ROTORUTABAGA_PROJECTILE_HIT.PAM",
                         "animation", 0.28f, 0.54f);
-                case CITRON -> new ImpactSpec(
+                case CITRON -> impact.getVisualVariant() == 1
+                        ? new ImpactSpec(
+                        "768/FULL/EFFECTS/CITRON_PLANTFOOD_ORB_HIT/"
+                                + "CITRON_PLANTFOOD_ORB_HIT.PAM",
+                        "animation", 0.62f, 0.48f)
+                        : new ImpactSpec(
                         "768/FULL/EFFECTS/T_CITRON_CITRUS_ORB_HIT/"
                                 + "T_CITRON_CITRUS_ORB_HIT.PAM",
                         "animation", 0.42f, 1.30f);

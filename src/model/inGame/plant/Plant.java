@@ -106,7 +106,15 @@ public class Plant implements PlantRenderable {
         remaining -= absorbed;
         int hpDamage = Math.min(hp, remaining);
         hp -= hpDamage;
-        markDamaged();
+        // Plant-Food armor is a real front health layer. While it absorbs a
+        // bite, only the armor gets the hit presentation; the plant underneath
+        // must not flash/wobble as though its body were already being eaten.
+        if (absorbed > 0) {
+            markArmorDamaged();
+        }
+        if (hpDamage > 0) {
+            markDamaged();
+        }
         int total = absorbed + hpDamage;
         if (oldArmor > 0 && armor == 0) {
             behavior.onArmorBroken(this, engine);
@@ -119,7 +127,7 @@ public class Plant implements PlantRenderable {
     }
 
     public void usePlantFood(GameEngine engine) {
-        if (!isDead()) {
+        if (!isDead() && PlantFoodRules.hasEffect(effectiveDefinition)) {
             // Presentation signal: gameplay renderers use this monotonic sequence
             // plus the model clock to play the plant's own Plant Food PAM clips.
             putState("LAST_PLANT_FOOD_AT", ageSeconds);
@@ -314,6 +322,21 @@ public class Plant implements PlantRenderable {
 
     public boolean isDamagedWithin(double windowSeconds) {
         double lastDamaged = getState("LAST_DAMAGED_AT", Double.class, Double.NEGATIVE_INFINITY);
+        return ageSeconds - lastDamaged <= windowSeconds;
+    }
+
+    /** Presentation signal for damage absorbed by a Plant-Food armor shell. */
+    public void markArmorDamaged() {
+        putState("LAST_ARMOR_DAMAGED_AT", ageSeconds);
+        putState(
+                "ARMOR_HIT_REACTION_SEQUENCE",
+                getState("ARMOR_HIT_REACTION_SEQUENCE", Integer.class, 0) + 1
+        );
+    }
+
+    public boolean isArmorDamagedWithin(double windowSeconds) {
+        double lastDamaged = getState(
+                "LAST_ARMOR_DAMAGED_AT", Double.class, Double.NEGATIVE_INFINITY);
         return ageSeconds - lastDamaged <= windowSeconds;
     }
 }

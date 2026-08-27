@@ -131,7 +131,8 @@ public final class ProjectileActorManager implements Disposable {
         centerX += projectile.getDirection() * layout.cellWidth() * 0.08f;
 
         float size = Math.min(layout.cellWidth(), layout.cellHeight())
-                * actor.getProjectileSizeTiles();
+                * actor.getProjectileSizeTiles()
+                * (float) projectile.getVisualScale();
         actor.setTarget(centerX, centerY, size);
     }
 

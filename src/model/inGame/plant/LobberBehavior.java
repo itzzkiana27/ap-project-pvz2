@@ -67,12 +67,28 @@ public class LobberBehavior extends AbstractTimedBehavior {
         return null;
     }
 
-    private void launch(Plant plant, GameEngine engine, Zombie target, boolean food) {
+    private model.inGame.projectile.Projectile launch(
+            Plant plant, GameEngine engine, Zombie target, boolean food
+    ) {
         plant.markAttacked();
         int[] damageHolder = {boostedDamage(plant, engine)};
         ProjectileEffect effect = resolveEffect(plant, engine, damageHolder);
         int damage = food ? damageHolder[0] * 2 : damageHolder[0];
-        engine.spawnProjectile(projectileFactory.lobbed(plant, target, damage, effect));
+        model.inGame.projectile.Projectile projectile =
+                projectileFactory.lobbed(plant, target, damage, effect);
+        if (food) {
+            projectile.setPlantFoodVisual(true);
+            // Cabbage has dedicated Plant Food projectile art; melons/peppers
+            // are intentionally oversized to match their giant-food shots.
+            double scale = switch (mode) {
+                case NORMAL -> 1.18;
+                case SPLASH, ICE_SPLASH, FIRE_SPLASH -> 1.48;
+                case KERNEL -> 1.0;
+            };
+            projectile.setVisualScale(scale);
+        }
+        engine.spawnProjectile(projectile);
+        return projectile;
     }
 
     private void launchAtObstacle(Plant plant, GameEngine engine, int column) {
@@ -114,11 +130,36 @@ public class LobberBehavior extends AbstractTimedBehavior {
     @Override
     public void onPlantFood(Plant plant, GameEngine engine) {
         if (mode == Mode.KERNEL) {
+            // PvZ2's Plant Food is a butter storm: every zombie and obstacle
+            // gets a butter pat, and the storm lands together instead of far
+            // targets taking much longer merely because they are farther away.
+            int butterDamage = Math.max(40, boostedDamage(plant, engine));
+            final double stormFlightSeconds = 0.72;
             for (Zombie zombie : engine.getZombies()) {
                 if (!zombie.isDead() && !zombie.isHypnotized()) {
-                    zombie.applyFreeze(4.0);
+                    model.inGame.projectile.Projectile butter = projectileFactory.lobbedTimed(
+                            plant, zombie, butterDamage, new ButterEffect(8.0),
+                            stormFlightSeconds);
+                    butter.setPlantFoodVisual(true);
+                    butter.setVisualScale(1.12);
+                    engine.spawnProjectile(butter);
                 }
             }
+            for (int row = 0; row < engine.getGameMap().getRows(); row++) {
+                for (int column = 0; column < engine.getGameMap().getColumns(); column++) {
+                    if (engine.getGameMap().getTile(row, column).getObstacle()
+                            != model.enums.ObstacleType.NONE) {
+                        model.inGame.projectile.Projectile butter =
+                                projectileFactory.lobbedAtTimed(
+                                        plant, row, column + 0.5, butterDamage,
+                                        new ButterEffect(8.0), stormFlightSeconds);
+                        butter.setPlantFoodVisual(true);
+                        butter.setVisualScale(1.12);
+                        engine.spawnProjectile(butter);
+                    }
+                }
+            }
+            plant.putState("LAST_KERNEL_BUTTER", true);
             return;
         }
         int count = mode == Mode.FIRE_SPLASH ? 3 : 5;

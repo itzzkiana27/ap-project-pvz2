@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -97,6 +98,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             "768/INITIAL/EFFECTS/PLANTFOOD_PICKUP/PLANTFOOD_PICKUP.PAM";
     private static final String PLANT_FOOD_FX_PAM =
             "768/INITIAL/EFFECTS/PLANTFOOD_FX/PLANTFOOD_FX.PAM";
+    private static final String CITRON_PLANT_FOOD_LIGHTNING_PAM =
+            "768/FULL/EFFECTS/CITRON_PLANTFOOD_LIGHTNING_CHARGE/"
+                    + "CITRON_PLANTFOOD_LIGHTNING_CHARGE.PAM";
+    private static final double WALL_NUT_ARMOR_BREAK_SECONDS = 0.2667;
+    private static final String WALL_NUT_ATLAS = "PLANTWALLNUT_768_00.PNG";
+    private static final String TALL_NUT_ATLAS = "PLANTTALLNUT_768_00.PNG";
+    private static final String ENDURIAN_ATLAS = "PLANTENDURIAN_768_00.PNG";
     private static final String HIGHLIGHT_PAM =
             "768/INITIAL/ZEN_GARDEN/HIGHLIGHT/HIGHLIGHT.PAM";
     private static final String REMOVAL_CURSOR_PAM =
@@ -155,6 +163,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private Group coinCheatButton;
     private Group gemCheatButton;
     private final Map<String, PamEnvironmentActor> placedPlantActors = new LinkedHashMap<>();
+    // Pumpkin is a real armor-layer plant and must not replace/corrupt the
+    // primary plant actor underneath it.
+    private final Map<String, PamEnvironmentActor> placedArmorPlantActors = new LinkedHashMap<>();
+    private final Map<String, NutPlantFoodArmorActor> nutPlantFoodArmorActors = new LinkedHashMap<>();
     private PamEnvironmentActor dragGhost;
 
     private BoardController boardController;
@@ -374,7 +386,9 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         missionIntroActive = true;
         finishedEngine = null;
         placedPlantActors.clear();
+        placedArmorPlantActors.clear();
         placedPlantTypes.clear();
+        nutPlantFoodArmorActors.clear();
         dragGhost = null;
         plantTestingCheatsEnabled = false;
 
@@ -2383,7 +2397,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         if (pamPlayer == null) {
             return;
         }
-        removePlantedActor(row, column);
+        if (type == PlantType.PUMPKIN) {
+            spawnArmorPlantIdleActor(type, row, column);
+            return;
+        }
+        removePrimaryPlantActor(row, column);
         Rectangle cell = layout.cellBounds(row, column);
         String initialClip = MINE_TYPES.contains(type) ? "plant"
                 : MINT_TYPES.contains(type) ? "intro"
@@ -2402,9 +2420,32 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         placedPlantTypes.put(key, type);
     }
 
-    private void removePlantedActor(int row, int column) {
+    private void spawnArmorPlantIdleActor(PlantType type, int row, int column) {
+        String key = row + "," + column;
+        PamEnvironmentActor old = placedArmorPlantActors.remove(key);
+        if (old != null) {
+            old.remove();
+        }
+        Rectangle cell = layout.cellBounds(row, column);
+        PamEnvironmentActor armorActor = new PamEnvironmentActor(
+                pamPlayer, plantIdlePam(type), "idle", PLANT_PAM_SCALE, 0f, 0f);
+        armorActor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+        armorActor.resumeIdleCycle();
+        float[] bounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
+        armorActor.setBounds(bounds[0], bounds[1], bounds[2], bounds[3]);
+        entityLayer.addActor(armorActor);
+        PamEnvironmentActor primary = placedPlantActors.get(key);
+        if (primary != null) {
+            armorActor.setZIndex(Math.min(
+                    entityLayer.getChildren().size - 1, primary.getZIndex() + 1));
+        }
+        placedArmorPlantActors.put(key, armorActor);
+    }
+
+    private void removePrimaryPlantActor(int row, int column) {
         String key = row + "," + column;
         PamEnvironmentActor existing = placedPlantActors.remove(key);
+        NutPlantFoodArmorActor armorOverlay = nutPlantFoodArmorActors.remove(key);
         placedPlantTypes.remove(key);
         spawnedEffectForAttackAt.remove(key);
         cactusMeleeActive.remove(key);
@@ -2413,6 +2454,31 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         bowlingBulbReloadStartedAt.remove(key);
         if (existing != null) {
             existing.remove();
+        }
+        if (armorOverlay != null) {
+            armorOverlay.remove();
+        }
+    }
+
+    private void removePlantedActor(int row, int column) {
+        String key = row + "," + column;
+        PamEnvironmentActor existing = placedPlantActors.remove(key);
+        PamEnvironmentActor armorPlantActor = placedArmorPlantActors.remove(key);
+        NutPlantFoodArmorActor armorOverlay = nutPlantFoodArmorActors.remove(key);
+        placedPlantTypes.remove(key);
+        spawnedEffectForAttackAt.remove(key);
+        cactusMeleeActive.remove(key);
+        cactusUpPoseRemaining.remove(key);
+        bowlingBulbLastAttackSeen.remove(key);
+        bowlingBulbReloadStartedAt.remove(key);
+        if (existing != null) {
+            existing.remove();
+        }
+        if (armorPlantActor != null) {
+            armorPlantActor.remove();
+        }
+        if (armorOverlay != null) {
+            armorOverlay.remove();
         }
     }
     /**
@@ -2437,14 +2503,19 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             int row = plant.getPosition().getRow();
             int column = plant.getPosition().getColumn();
 
-            // The current gameplay animation system is modelled around the
-            // primary plant actor. Support/armor layering is handled separately
-            // and can be expanded without risking the teammate animation work.
-            if (currentEngine.getGameMap().getTile(row, column).getPrimaryPlant() != plant) {
+            model.Tile tile = currentEngine.getGameMap().getTile(row, column);
+            String key = row + "," + column;
+            if (tile.getArmorPlant() == plant && plant.getEffectiveType() == PlantType.PUMPKIN) {
+                if (!placedArmorPlantActors.containsKey(key)) {
+                    spawnArmorPlantIdleActor(PlantType.PUMPKIN, row, column);
+                }
+                continue;
+            }
+            if (tile.getPrimaryPlant() != plant) {
                 continue;
             }
 
-            String key = row + "," + column;
+
             if (placedPlantActors.containsKey(key)) {
                 continue;
             }
@@ -2477,10 +2548,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 continue;
             }
 
-            if (!currentEngine.getGameMap()
-                    .getTile(row, column)
-                    .hasAnyPlant()) {
-
+            model.Tile tile = currentEngine.getGameMap().getTile(row, column);
+            if (tile.getPrimaryPlant() == null) {
                 PlantType vanishedType = placedPlantTypes.get(key);
                 boolean alreadyHandledViaAttackClip = spawnedEffectForAttackAt.containsKey(key);
                 if (!alreadyHandledViaAttackClip
@@ -2489,7 +2558,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                         && PlantAttackEffectCatalog.forType(vanishedType) != null) {
                     spawnAttackEffect(vanishedType, row, column);
                 }
-                removePlantedActor(row, column);
+                if (tile.hasAnyPlant()) {
+                    removePrimaryPlantActor(row, column);
+                } else {
+                    removePlantedActor(row, column);
+                }
             }
         }
     }
@@ -2522,6 +2595,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             }
             PamEnvironmentActor actor = entry.getValue();
             PlantType type = plant.getEffectiveType();
+            syncNutPlantFoodArmor(key, plant, type, row, column, actor);
 
             // Drive damage feedback from a monotonically increasing model signal.
             // A time-window boolean can stay true across repeated bites and fail to
@@ -2590,6 +2664,148 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 }
             }
         }
+        syncArmorPlantAnimations(currentEngine);
+    }
+
+    private void syncArmorPlantAnimations(GameEngine currentEngine) {
+        for (String key : new ArrayList<>(placedArmorPlantActors.keySet())) {
+            String[] coordinates = key.split(",");
+            if (coordinates.length != 2) {
+                continue;
+            }
+            int row;
+            int column;
+            try {
+                row = Integer.parseInt(coordinates[0]);
+                column = Integer.parseInt(coordinates[1]);
+            } catch (NumberFormatException exception) {
+                continue;
+            }
+            Plant armorPlant = currentEngine.getGameMap().getTile(row, column).getArmorPlant();
+            PamEnvironmentActor actor = placedArmorPlantActors.get(key);
+            if (armorPlant == null || armorPlant.isDead()) {
+                if (actor != null) {
+                    actor.remove();
+                }
+                placedArmorPlantActors.remove(key);
+                continue;
+            }
+            PlantType type = armorPlant.getEffectiveType();
+            actor.setDamageSequence(armorPlant.getState(
+                    "HIT_REACTION_SEQUENCE", Integer.class, 0));
+            if (!applyPlantFoodAnimation(actor, armorPlant, type)) {
+                actor.resumeIdleCycle();
+            }
+        }
+    }
+
+
+    private void syncNutPlantFoodArmor(
+            String key, Plant plant, PlantType type, int row, int column, PamEnvironmentActor plantActor
+    ) {
+        boolean nut = type == PlantType.WALL_NUT
+                || type == PlantType.TALL_NUT
+                || type == PlantType.ENDURIAN;
+        int armor = plant.getArmor();
+        if (!nut || armor <= 0 || plant.isDead() || pamRoot == null || entityLayer == null) {
+            NutPlantFoodArmorActor old = nutPlantFoodArmorActors.remove(key);
+            if (old != null) {
+                old.remove();
+            }
+            return;
+        }
+
+        NutPlantFoodArmorActor overlay = nutPlantFoodArmorActors.get(key);
+        if (overlay == null) {
+            overlay = createNutPlantFoodArmorActor(type);
+            if (overlay == null) {
+                return;
+            }
+            Rectangle cell = layout.cellBounds(row, column);
+            overlay.setBounds(cell.x, cell.y, cell.width, cell.height);
+            entityLayer.addActor(overlay);
+            if (plantActor != null) {
+                overlay.setZIndex(Math.min(entityLayer.getChildren().size - 1, plantActor.getZIndex() + 1));
+            }
+            nutPlantFoodArmorActors.put(key, overlay);
+        }
+
+        int fallbackMax = type == PlantType.TALL_NUT ? 8_000
+                : type == PlantType.ENDURIAN ? 3_000 : 4_000;
+        int armorMax = Math.max(1, plant.getState(
+                "PLANT_FOOD_ARMOR_MAX", Integer.class, fallbackMax));
+        overlay.setArmorFraction((double) armor / armorMax);
+        overlay.setDamageSequence(plant.getState(
+                "ARMOR_HIT_REACTION_SEQUENCE", Integer.class, 0));
+    }
+
+    private NutPlantFoodArmorActor createNutPlantFoodArmorActor(PlantType type) {
+        if (type == PlantType.WALL_NUT) {
+            Texture atlas = loadPamAtlasTexture(WALL_NUT_ATLAS);
+            if (atlas == null) {
+                return null;
+            }
+            // These are the hidden armor symbols from WALLNUT.PAM. The logical
+            // PAM coordinates matter: centering the atlas crops was the reason
+            // the previous shield floated above/away from the nut.
+            return new NutPlantFoodArmorActor(
+                    armorFrame(atlas, 1, 123, 77, 89, 137.80f, 102.25f, 120f, 139f),
+                    armorFrame(atlas, 125, 270, 77, 64, 137.90f, 140.50f, 120f, 100f),
+                    armorFrame(atlas, 155, 420, 71, 33, 143.70f, 190.75f, 110f, 51f),
+                    PLANT_PAM_SCALE);
+        }
+        if (type == PlantType.TALL_NUT) {
+            Texture atlas = loadPamAtlasTexture(TALL_NUT_ATLAS);
+            if (atlas == null) {
+                return null;
+            }
+            return new NutPlantFoodArmorActor(
+                    armorFrame(atlas, 104, 1, 89, 101, 127.00f, 36.95f, 138f, 157f),
+                    armorFrame(atlas, 104, 104, 88, 90, 127.00f, 52.80f, 137f, 141f),
+                    armorFrame(atlas, 1, 281, 89, 79, 127.05f, 71.00f, 138f, 123f),
+                    PLANT_PAM_SCALE);
+        }
+        if (type == PlantType.ENDURIAN) {
+            Texture atlas = loadPamAtlasTexture(ENDURIAN_ATLAS);
+            if (atlas == null) {
+                return null;
+            }
+            return new NutPlantFoodArmorActor(
+                    armorFrame(atlas, 278, 1, 110, 117, 107.90f, 67.80f, 172f, 182f),
+                    armorFrame(atlas, 278, 120, 110, 83, 107.90f, 120.35f, 172f, 129f),
+                    armorFrame(atlas, 79, 218, 105, 49, 112.15f, 174.10f, 164f, 76f),
+                    PLANT_PAM_SCALE);
+        }
+        return null;
+    }
+
+    private NutPlantFoodArmorActor.ArmorFrame armorFrame(
+            Texture atlas, int x, int y, int width, int height,
+            float pamX, float pamY, float logicalWidth, float logicalHeight
+    ) {
+        return new NutPlantFoodArmorActor.ArmorFrame(
+                new TextureRegion(atlas, x, y, width, height),
+                pamX, pamY, logicalWidth, logicalHeight);
+    }
+
+    private Texture loadPamAtlasTexture(String fileName) {
+        if (pamRoot == null || fileName == null) {
+            return null;
+        }
+        String cacheKey = "__pam_atlas__/" + fileName;
+        Texture cached = textures.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        FileHandle atlas = pamRoot.child("ATLASES").child(fileName);
+        if (!atlas.exists()) {
+            Gdx.app.error("GameplayScreen", "Missing Plant Food armor atlas: " + atlas.path());
+            return null;
+        }
+        Texture texture = new Texture(atlas);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        textures.put(cacheKey, texture);
+        return texture;
     }
 
     private boolean applyPlantFoodAnimation(
@@ -2599,18 +2815,82 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         boolean restarted = actor.setPlantFoodSequence(sequence);
         double activatedAt = plant.getState(
                 "LAST_PLANT_FOOD_AT", Double.class, Double.NEGATIVE_INFINITY);
-        PlantFoodAnimationCatalog.Step step = PlantFoodAnimationCatalog.stepAt(
-                type, plant.getAgeSeconds() - activatedAt);
-        if (step == null) {
-            return false;
+        double elapsed = plant.getAgeSeconds() - activatedAt;
+        PlantFoodAnimationCatalog.Step step = PlantFoodAnimationCatalog.stepAt(type, elapsed);
+
+        if (restarted && type == PlantType.CITRON && plant.getPosition() != null) {
+            spawnCitronPlantFoodChargeEffect(
+                    plant.getPosition().getRow(), plant.getPosition().getColumn());
         }
-        if (restarted) {
-            actor.restartClip(step.clip());
-        } else {
-            actor.setClip(step.clip());
+
+        if (step != null) {
+            if (restarted) {
+                actor.restartClip(step.clip());
+            } else {
+                actor.setClip(step.clip());
+            }
+            actor.setTimeScale(1f);
+            return true;
         }
-        actor.setTimeScale(1f);
-        return true;
+
+        String persistentClip = persistentPlantFoodClip(plant, type);
+        if (persistentClip != null) {
+            actor.setClip(persistentClip);
+            actor.setTimeScale(1f);
+            return true;
+        }
+
+        if (type == PlantType.WALL_NUT || type == PlantType.EXPLODE_O_NUT) {
+            // Breaking is the only moment the authored shell-removal clip runs.
+            // It must never be played simply because the activation sequence ended.
+            double brokeAt = plant.getState(
+                    "PLANT_FOOD_ARMOR_BROKE_AT", Double.class, Double.NEGATIVE_INFINITY);
+            if (plant.getArmor() <= 0
+                    && plant.getAgeSeconds() - brokeAt < WALL_NUT_ARMOR_BREAK_SECONDS) {
+                actor.setClip("plantfood_off");
+                actor.setTimeScale(1f);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private String persistentPlantFoodClip(Plant plant, PlantType type) {
+        int armor = plant.getArmor();
+        int armorMax = Math.max(1, plant.getState(
+                "PLANT_FOOD_ARMOR_MAX", Integer.class, Math.max(1, armor)));
+        double fraction = armor / (double) armorMax;
+
+        if (armor > 0) {
+            if (type == PlantType.EXPLODE_O_NUT) {
+                return fraction > 0.66 ? "plantfood"
+                        : fraction > 0.33 ? "plantfood2" : "plantfood3";
+            }
+            if (type == PlantType.PUMPKIN) {
+                if (fraction > 0.75) return "idle_plantfood";
+                if (fraction > 0.50) return "idle_plantfood2";
+                if (fraction > 0.25) return "idle_plantfood3";
+                return "idle_plantfood4";
+            }
+            if (type == PlantType.SUN_BEAN) {
+                return "plantfood";
+            }
+        }
+
+        // Torchwood's blue flame is permanent model state, so its powered visual
+        // must also remain after the short plantfood_on transition completes.
+        if (type == PlantType.TORCHWOOD && plant.getBooleanState("BLUE_FLAME")) {
+            return "plantfood";
+        }
+
+        // Cat-tail has no authored Plant Food clip in the supplied asset pack.
+        // Keep its real attack clip active for the entire model-owned homing
+        // barrage instead of falling back to idle after the generic power pulse.
+        if (type == PlantType.CAT_TAIL && plant.getBooleanState("BONUS_PF_ACTIVE")) {
+            return PlantAnimationCatalog.attackClipName(type);
+        }
+        return null;
     }
 
     private void updateMintAnimation(PamEnvironmentActor actor, Plant plant, PlantType type) {
@@ -2824,6 +3104,24 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 pamPlayer, spec.pamPath(), spec.clip(), 0.42f, 0f, 0f, spec.duration());
         float[] effectBounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
         effect.setBounds(effectBounds[0], effectBounds[1], effectBounds[2], effectBounds[3]);
+        entityLayer.addActor(effect);
+    }
+
+    private void spawnCitronPlantFoodChargeEffect(int row, int column) {
+        if (pamPlayer == null || entityLayer == null) {
+            return;
+        }
+        Rectangle cell = layout.cellBounds(row, column);
+        PamTransientEffectActor effect = new PamTransientEffectActor(
+                pamPlayer, CITRON_PLANT_FOOD_LIGHTNING_PAM,
+                "Citron_Plantfood_Lightning_Charge",
+                0.46f, 0f, 8f, 0.70f);
+        float width = cell.width * 1.50f;
+        float height = cell.height * 1.85f;
+        effect.setBounds(
+                cell.x + (cell.width - width) * 0.5f,
+                cell.y + (cell.height - height) * 0.5f,
+                width, height);
         entityLayer.addActor(effect);
     }
 

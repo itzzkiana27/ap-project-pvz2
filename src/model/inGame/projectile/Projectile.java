@@ -39,6 +39,8 @@ public class Projectile {
     private boolean active = true;
     private boolean peaProjectile;
     private int visualVariant;
+    private double visualScale = 1.0;
+    private boolean plantFoodVisual;
 
     Projectile(PlantType sourceType, int row, double x, int direction, int damage,
                double speed, ProjectileType type, ProjectileEffect effect,
@@ -141,7 +143,7 @@ public class Projectile {
         List<Zombie> crossed = engine.getZombiesCrossed(row, oldX, effectiveNewX, direction, hitZombieIds);
         for (Zombie zombie : crossed) {
             hit(zombie, engine);
-            if (!piercing || hitZombieIds.size() >= maxHits) {
+            if (!active || !piercing || hitZombieIds.size() >= maxHits) {
                 active = false;
                 break;
             }
@@ -345,8 +347,35 @@ public class Projectile {
         this.visualVariant = Math.max(0, visualVariant);
     }
 
+    /** Presentation-only size multiplier used by oversized Plant Food shots. */
+    public double getVisualScale() {
+        return visualScale;
+    }
+
+    public void setVisualScale(double visualScale) {
+        this.visualScale = Math.max(0.25, visualScale);
+    }
+
+    /**
+     * Presentation-only marker for projectiles created by a Plant Food effect.
+     * Collision and damage never depend on this flag; the renderer uses it to
+     * select the supplied dedicated PvZ2 Plant Food projectile artwork.
+     */
+    public boolean isPlantFoodVisual() {
+        return plantFoodVisual;
+    }
+
+    public void setPlantFoodVisual(boolean plantFoodVisual) {
+        this.plantFoodVisual = plantFoodVisual;
+    }
+
     public void setEffect(ProjectileEffect effect) {
         this.effect = effect;
+    }
+
+    /** Package-level hook for effects with conditional piercing rules. */
+    void deactivate() {
+        active = false;
     }
 
     public boolean isActive() {

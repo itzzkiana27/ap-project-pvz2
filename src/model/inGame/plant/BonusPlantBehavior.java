@@ -39,6 +39,12 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
     private static final double GRAPESHOT_IDLE_SECONDS = 0.8;
     private static final double GRAPESHOT_ATTACK_SECONDS = 0.6;
 
+    // Plant Food barrages for bonus shooters are scheduled over the visible
+    // animation instead of dumping every projectile into one simulation tick.
+    private static final String PF_BURST_ACTIVE = "BONUS_PF_ACTIVE";
+    private static final String PF_BURST_STARTED_AT = "BONUS_PF_STARTED_AT";
+    private static final String PF_BURST_EMITTED = "BONUS_PF_EMITTED";
+
     public BonusPlantBehavior(Mode mode) {
         this.mode = mode;
     }
@@ -57,6 +63,9 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
 
     @Override
     public void tick(Plant plant, GameEngine engine, double deltaSeconds) {
+        if (tickPlantFoodBurst(plant, engine)) {
+            return;
+        }
         switch (mode) {
             case PEA_POD -> tickPeaPod(plant, engine, deltaSeconds);
             case CAULIPOWER -> tickCaulipower(plant, engine, deltaSeconds);
@@ -242,29 +251,24 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
     @Override
     public void onDamaged(Plant plant, GameEngine engine, Zombie attacker, int damageTaken) {
         if (mode == Mode.HYPNO_SHROOM && attacker != null && !attacker.isDead()) {
-            attacker.hypnotize();
-            engine.recordEvent(attacker.getName() + " ate Hypno-shroom and was hypnotized.");
-            plant.expire(engine);
+            if (plant.getBooleanState("HYPNO_PLANT_FOOD_ARMED")) {
+                transformToGargantuar(plant, engine, attacker);
+            } else {
+                attacker.hypnotize();
+                engine.recordEvent(attacker.getName() + " ate Hypno-shroom and was hypnotized.");
+                plant.expire(engine);
+            }
         }
     }
 
     @Override
     public void onPlantFood(Plant plant, GameEngine engine) {
         switch (mode) {
-            case PEA_POD -> firePeas(plant, engine, peaPodHeads(plant),
+            case PEA_POD -> fireGiantPeas(plant, engine, peaPodHeads(plant),
                     boostedDamage(plant, engine) * 20);
             case CAULIPOWER -> hypnotizeRandom(engine, 3);
             case ELECTRIC_BLUEBERRY -> strikeRandom(plant, engine, 3);
-            case STARFRUIT -> {
-                for (int i = 0; i < 5; i++) {
-                    fireStar(plant, engine, boostedDamage(plant, engine));
-                }
-            }
-            case GOO_PEASHOOTER -> {
-                for (int i = 0; i < 5; i++) {
-                    tickGooPeashooter(plant, engine, plant.getStats().getActionInterval());
-                }
-            }
+            case STARFRUIT, GOO_PEASHOOTER, CAT_TAIL -> startPlantFoodBurst(plant);
             case CHOMPER -> {
                 for (Zombie zombie : engine.getRandomZombies(3)) {
                     zombie.receiveDamage(Integer.MAX_VALUE, DamageType.TRUE, engine);
@@ -285,12 +289,9 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
                 }
                 plant.healToFull();
             }
-            case HYPNO_SHROOM -> transformNearestToGargantuar(plant, engine);
-            case CAT_TAIL -> {
-                for (int i = 0; i < 8; i++) {
-                    tickModifier(plant, engine, plant.getStats().getActionInterval());
-                }
-            }
+            // Plant Food changes what the *eating* zombie becomes. It must not
+            // transform an unrelated nearby zombie at activation time.
+            case HYPNO_SHROOM -> plant.putState("HYPNO_PLANT_FOOD_ARMED", true);
             case GRAPESHOT -> {
                 // Instant-use plant is already gone.
             }
@@ -304,17 +305,38 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
         }
     }
 
+    private void fireGiantPeas(Plant plant, GameEngine engine, int count, int damage) {
+        for (int i = 0; i < count; i++) {
+            model.inGame.projectile.Projectile projectile = projectiles.direct(
+                    plant, plant.getPosition().getRow(), 1, damage, new NormalEffect(), 20.0);
+            projectile.setVisualScale(2.15);
+            projectile.setPlantFoodVisual(true);
+            engine.spawnProjectile(projectile);
+        }
+    }
+
     private void fireStar(Plant plant, GameEngine engine, int damage) {
+        fireStar(plant, engine, damage, false);
+    }
+
+    private void fireStar(Plant plant, GameEngine engine, int damage, boolean plantFood) {
         int row = plant.getPosition().getRow();
-        engine.spawnProjectile(projectiles.direct(plant, row, 1, damage, new NormalEffect(), 20.0));
+        spawnStarProjectile(plant, engine, row, 1, damage, plantFood);
         for (int adjacent : new int[]{row - 1, row + 1}) {
             if (adjacent >= 0 && adjacent < engine.getGameMap().getRows()) {
-                engine.spawnProjectile(projectiles.direct(
-                        plant, adjacent, 1, damage, new NormalEffect(), 20.0));
-                engine.spawnProjectile(projectiles.direct(
-                        plant, adjacent, -1, damage, new NormalEffect(), 20.0));
+                spawnStarProjectile(plant, engine, adjacent, 1, damage, plantFood);
+                spawnStarProjectile(plant, engine, adjacent, -1, damage, plantFood);
             }
         }
+    }
+
+    private void spawnStarProjectile(
+            Plant plant, GameEngine engine, int row, int direction, int damage, boolean plantFood
+    ) {
+        model.inGame.projectile.Projectile projectile = projectiles.direct(
+                plant, row, direction, damage, new NormalEffect(), 20.0);
+        projectile.setPlantFoodVisual(plantFood);
+        engine.spawnProjectile(projectile);
     }
 
     private int peaPodHeads(Plant plant) {
@@ -340,7 +362,10 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
 
     private void strikeRandom(Plant plant, GameEngine engine, int count) {
         for (Zombie zombie : engine.getRandomZombies(count)) {
-            zombie.receiveDamage(boostedDamage(plant, engine), DamageType.TRUE, engine);
+            // Electric Blueberry's Plant Food is specified as complete
+            // destruction of three random zombies, not one ordinary lightning
+            // damage roll.
+            zombie.receiveDamage(Integer.MAX_VALUE, DamageType.TRUE, engine);
         }
     }
 
@@ -360,23 +385,111 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
         return firstContact(plant, engine, radius) != null;
     }
 
-    private void transformNearestToGargantuar(Plant plant, GameEngine engine) {
-        Zombie target = firstContact(plant, engine, 1);
-        if (target == null) {
-            target = engine.findNearestZombie(
-                    plant.getPosition().getRow(), plant.getPosition().getColumn(), true);
+    private void startPlantFoodBurst(Plant plant) {
+        plant.putState(PF_BURST_ACTIVE, true);
+        plant.putState(PF_BURST_STARTED_AT, plant.getAgeSeconds());
+        plant.putState(PF_BURST_EMITTED, 0);
+        plant.markAttacked();
+    }
+
+    /**
+     * Spreads Starfruit/Goo Peashooter/Cat-tail Plant Food across its visual
+     * animation. Returns true while that Plant Food sequence owns the plant.
+     */
+    private boolean tickPlantFoodBurst(Plant plant, GameEngine engine) {
+        if (!plant.getBooleanState(PF_BURST_ACTIVE)) {
+            return false;
         }
-        if (target == null) {
+        int totalShots;
+        double duration;
+        switch (mode) {
+            case STARFRUIT -> {
+                // Each emission is a five-direction volley, so five scheduled
+                // emissions reproduce the canonical 25-projectile burst without
+                // dumping all 25 volleys (125 stars) in one Plant Food use.
+                totalShots = 5;
+                duration = 1.03;
+            }
+            case GOO_PEASHOOTER -> {
+                totalShots = 30;
+                duration = 2.30;
+            }
+            case CAT_TAIL -> {
+                totalShots = 20;
+                duration = 2.00;
+            }
+            default -> {
+                plant.putState(PF_BURST_ACTIVE, false);
+                return false;
+            }
+        }
+
+        double started = plant.getState(
+                PF_BURST_STARTED_AT, Double.class, plant.getAgeSeconds());
+        double elapsed = Math.max(0.0, plant.getAgeSeconds() - started);
+        double progress = Math.min(1.0, elapsed / Math.max(0.01, duration));
+        int shouldHaveEmitted = Math.min(totalShots,
+                (int) Math.floor(progress * totalShots + 1e-9));
+        int emitted = plant.getState(PF_BURST_EMITTED, Integer.class, 0);
+        while (emitted < shouldHaveEmitted) {
+            emitPlantFoodBurstShot(plant, engine);
+            emitted++;
+        }
+        plant.putState(PF_BURST_EMITTED, emitted);
+
+        if (elapsed >= duration) {
+            while (emitted < totalShots) {
+                emitPlantFoodBurstShot(plant, engine);
+                emitted++;
+            }
+            plant.putState(PF_BURST_EMITTED, emitted);
+            plant.putState(PF_BURST_ACTIVE, false);
+        }
+        return true;
+    }
+
+    private void emitPlantFoodBurstShot(Plant plant, GameEngine engine) {
+        int damage = boostedDamage(plant, engine);
+        switch (mode) {
+            case STARFRUIT -> fireStar(plant, engine, damage, true);
+            case GOO_PEASHOOTER -> {
+                int poisonTick = 5 + (int) plant.getStats().getSpecial("DAMAGE_PER_TICK", 0);
+                model.inGame.projectile.Projectile projectile = projectiles.direct(
+                        plant, plant.getPosition().getRow(), 1, damage,
+                        new PoisonEffect(poisonTick, 5.0), 20.0);
+                projectile.setPlantFoodVisual(true);
+                engine.spawnProjectile(projectile);
+            }
+            case CAT_TAIL -> {
+                Zombie target = engine.findNearestZombie(
+                        plant.getPosition().getRow(), plant.getPosition().getColumn(), true);
+                if (target != null) {
+                    model.inGame.projectile.Projectile projectile = projectiles.homing(
+                            plant, target, damage, new NormalEffect());
+                    projectile.setPlantFoodVisual(true);
+                    engine.spawnProjectile(projectile);
+                }
+            }
+            default -> {
+            }
+        }
+        plant.markAttacked();
+    }
+
+    private void transformToGargantuar(Plant plant, GameEngine engine, Zombie target) {
+        if (target == null || target.isDead()) {
             return;
         }
-        Position position = new Position(target.getRow(), Math.max(0, target.getColumn()));
+        int row = target.getRow();
+        double x = target.getX();
+        String oldName = target.getName();
         target.receiveDamage(Integer.MAX_VALUE, DamageType.TRUE, engine);
         Zombie ally = engine.getZombieFactory().create(
-                model.enums.ZombieType.GARGANTUAR,
-                position.getRow(),
-                Math.min(engine.getGameMap().getColumns() - 0.01, position.getColumn() + 0.5));
+                model.enums.ZombieType.GARGANTUAR, row, x);
         ally.hypnotize();
         engine.addZombie(ally);
+        engine.recordEvent(oldName + " ate powered Hypno-shroom and became an allied Gargantuar.");
+        plant.putState("HYPNO_PLANT_FOOD_ARMED", false);
         plant.expire(engine);
     }
 }

@@ -215,14 +215,17 @@ public class BoardController {
             return result;
         }
         Tile tile = engine.getGameMap().getTile(position);
-        Plant plant = tile.getPrimaryPlant() != null ? tile.getPrimaryPlant() : tile.getSupportPlant();
+        // Feed the visible/frontmost plant layer first. This is especially
+        // important for Pumpkin: Plant Food applied to a covered tile belongs
+        // to the Pumpkin shell, not silently to the plant underneath it.
+        Plant plant = tile.getArmorPlant() != null ? tile.getArmorPlant()
+                : tile.getPrimaryPlant() != null ? tile.getPrimaryPlant() : tile.getSupportPlant();
 
         if (plant == null) {
             result.appendToMessage("no plant to feed here");
             return result;
         }
-        String effect = plant.getEffectiveDefinition().getPlantFoodEffect();
-        if (effect == null || effect.isBlank() || effect.equalsIgnoreCase("none")) {
+        if (!model.inGame.plant.PlantFoodRules.hasEffect(plant.getEffectiveDefinition())) {
             result.appendToMessage("this plant has no plant-food effect");
             return result;
         }
@@ -232,7 +235,7 @@ public class BoardController {
         }
 
         engine.spendPlantFood();
-        plant.usePlantFood(engine); // ← حالا واقعاً اثر گیاه اجرا می‌شه، نه فقط ثبتش
+        plant.usePlantFood(engine);
 
         result.setStatus(true);
         result.setData(plant.getType().name());

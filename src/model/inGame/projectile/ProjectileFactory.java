@@ -35,6 +35,24 @@ public class ProjectileFactory {
                 Math.max(0.3, range / DEFAULT_SPEED));
     }
 
+    /** Fixed-flight lob for synchronized Plant Food storms. */
+    public Projectile lobbedTimed(Plant plant, Zombie target, int damage,
+                                  ProjectileEffect effect, double flightTime) {
+        double distance = Math.max(1.0, Math.abs(target.getX() - plant.getPosition().getColumn()));
+        return create(plant, target.getRow(), 1, damage,
+                ProjectileType.LOBBED, effect, 1, distance, target,
+                Math.max(0.05, flightTime));
+    }
+
+    public Projectile lobbedAtTimed(Plant plant, int row, double landingX, int damage,
+                                    ProjectileEffect effect, double flightTime) {
+        double spawnX = plant.getPosition().getColumn() + 0.55;
+        double range = Math.max(1.0, landingX - spawnX);
+        return create(plant, row, 1, damage,
+                ProjectileType.LOBBED, effect, 1, range, null,
+                Math.max(0.05, flightTime));
+    }
+
     public Projectile homing(Plant plant, Zombie target, int damage,
                              ProjectileEffect effect) {
         return create(plant, plant.getPosition().getRow(), 1, damage,

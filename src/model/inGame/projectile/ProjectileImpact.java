@@ -16,6 +16,8 @@ public final class ProjectileImpact {
     private final DamageType damageType;
     private final boolean butter;
     private final boolean secondary;
+    private final int visualVariant;
+    private final boolean plantFoodVisual;
     private final int row;
     private final double x;
     private final double lifetimeSeconds;
@@ -29,7 +31,7 @@ public final class ProjectileImpact {
             int row,
             double x
     ) {
-        this(sourceType, projectileType, damageType, butter, false, row, x);
+        this(sourceType, projectileType, damageType, butter, false, 0, false, row, x);
     }
 
     public ProjectileImpact(
@@ -38,6 +40,22 @@ public final class ProjectileImpact {
             DamageType damageType,
             boolean butter,
             boolean secondary,
+            int visualVariant,
+            int row,
+            double x
+    ) {
+        this(sourceType, projectileType, damageType, butter, secondary,
+                visualVariant, false, row, x);
+    }
+
+    public ProjectileImpact(
+            PlantType sourceType,
+            ProjectileType projectileType,
+            DamageType damageType,
+            boolean butter,
+            boolean secondary,
+            int visualVariant,
+            boolean plantFoodVisual,
             int row,
             double x
     ) {
@@ -46,6 +64,8 @@ public final class ProjectileImpact {
         this.damageType = damageType == null ? DamageType.NORMAL : damageType;
         this.butter = butter;
         this.secondary = secondary;
+        this.visualVariant = Math.max(0, visualVariant);
+        this.plantFoodVisual = plantFoodVisual;
         this.row = row;
         this.x = x;
         this.lifetimeSeconds = DEFAULT_LIFETIME_SECONDS;
@@ -83,6 +103,14 @@ public final class ProjectileImpact {
     /** True when this marker belongs to splash/AoE damage rather than the primary hit. */
     public boolean isSecondary() {
         return secondary;
+    }
+
+    public int getVisualVariant() {
+        return visualVariant;
+    }
+
+    public boolean isPlantFoodVisual() {
+        return plantFoodVisual;
     }
 
     public int getRow() {

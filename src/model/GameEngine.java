@@ -793,6 +793,8 @@ public class GameEngine implements MowerState {
                 projectile.getEffect().damageType(),
                 projectile.getEffect() instanceof ButterEffect,
                 secondary,
+                projectile.getVisualVariant(),
+                projectile.isPlantFoodVisual(),
                 row,
                 x
         ));
@@ -1253,7 +1255,10 @@ public class GameEngine implements MowerState {
 
     public void applyPlantFoodToFamily(PlantCategory category, Plant excluded) {
         for (Plant plant : new ArrayList<>(gameMap.getPlants())) {
-            if (plant != excluded && plant.getCategory() == category && !plant.getEffectiveDefinition().isMint()) {
+            if (plant != excluded
+                    && plant.getCategory() == category
+                    && !plant.getEffectiveDefinition().isMint()
+                    && model.inGame.plant.PlantFoodRules.hasEffect(plant.getEffectiveDefinition())) {
                 recordEvent(excluded.getEffectiveType() + " fed Plant Food to " + plant.getEffectiveType()
                         + " at (" + plant.getPosition().getColumn() + ", " + plant.getPosition().getRow() + ")");
                 plant.usePlantFood(this);
