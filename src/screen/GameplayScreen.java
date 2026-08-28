@@ -228,7 +228,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             PlantType.DOOM_SHROOM, 0.5f);
     private static final Map<PlantType, Double> ATTACK_WINDOW_SECONDS = Map.of(
             PlantType.SQUASH, 0.7,
-            PlantType.DOOM_SHROOM, 1.1);
+            PlantType.DOOM_SHROOM, 1.1,
+            PlantType.TANGLE_KELP, 2.15,
+            PlantType.KIWIBEAST, 1.47,
+            PlantType.MAGNET_SHROOM, 0.67);
     /*
      * Actor bounds only position the PAM; PamEnvironmentActor's scale parameter
      * controls the actual rendered plant size. 0.42 made gameplay plants much
@@ -2836,10 +2839,6 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             // restart an animation; the sequence guarantees one visible reaction per hit.
             actor.setDamageSequence(plant.getState(
                     "HIT_REACTION_SEQUENCE", Integer.class, 0));
-            if (type == PlantType.GRAPESHOT) {
-                System.out.println("[GrapeshotAnim] attackingWithin(0.6)=" + plant.isAttackingWithin(0.6)
-                        + " age=" + plant.getAgeSeconds());
-            }
 
             boolean plantFoodAnimating = applyPlantFoodAnimation(actor, plant, type);
             if (!plantFoodAnimating && type == PlantType.SWEET_POTATO) {
@@ -2872,6 +2871,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 updateBonkChoyAnimation(actor, plant);
             } else if (!plantFoodAnimating && type == PlantType.KERNEL_PULT) {
                 updateKernelPultAnimation(actor, plant);
+            } else if (!plantFoodAnimating && type == PlantType.KIWIBEAST) {
+                updateKiwibeastAnimation(actor, plant);
             } else if (!plantFoodAnimating && MINT_TYPES.contains(type)) {
                 updateMintAnimation(actor, plant, type);
             } else if (!plantFoodAnimating && type == PlantType.GOLD_BLOOM) {
@@ -3337,6 +3338,36 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 ? "attack2"
                 : PlantAnimationCatalog.attackClipName(PlantType.KERNEL_PULT);
         actor.setClip(clip);
+    }
+
+    private void updateKiwibeastAnimation(PamEnvironmentActor actor, Plant plant) {
+        int stage = Math.max(1, Math.min(3,
+                plant.getState("KIWIBEAST_STAGE", Integer.class, 1)));
+
+        double growthAt = plant.getState(
+                "KIWIBEAST_GROWTH_AT", Double.class, Double.NEGATIVE_INFINITY);
+        int growthFrom = plant.getState("KIWIBEAST_GROWTH_FROM", Integer.class, 1);
+        double growthElapsed = plant.getAgeSeconds() - growthAt;
+        double growthDuration = growthFrom <= 1 ? 0.7667 : 0.8000;
+        if (growthAt > Double.NEGATIVE_INFINITY
+                && growthElapsed >= 0.0
+                && growthElapsed < growthDuration) {
+            actor.setClip(PlantAnimationCatalog.kiwibeastGrowthClip(growthFrom));
+            actor.setTimeScale(1f);
+            return;
+        }
+
+        double attackWindow = Math.max(
+                ATTACK_WINDOW_SECONDS.getOrDefault(PlantType.KIWIBEAST, 0.6),
+                ProjectileAssetCatalog.attackWindowSeconds(PlantType.KIWIBEAST));
+        if (plant.isAttackingWithin(attackWindow)) {
+            actor.setClip(PlantAnimationCatalog.kiwibeastAttackClip(stage));
+            actor.setTimeScale(ATTACK_TIME_SCALE.getOrDefault(PlantType.KIWIBEAST, 1f));
+            return;
+        }
+
+        actor.setClip(PlantAnimationCatalog.kiwibeastIdleClip(stage));
+        actor.setTimeScale(1f);
     }
 
     private void updateSplitPeaAnimation(PamEnvironmentActor actor, Plant plant) {

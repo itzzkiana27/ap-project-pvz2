@@ -101,17 +101,6 @@ public final class ZombieAnimationCatalog {
             return null;
         }
 
-        System.out.println(
-                "[ZombieGraphics] "
-                        + zombie.getType()
-                        + " BASE PAM = "
-                        + info.getName()
-                        + " | "
-                        + info.getPath()
-                        + " | clips="
-                        + info.getClips()
-        );
-
         return info;
     }
 

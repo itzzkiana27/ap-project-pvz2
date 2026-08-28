@@ -116,31 +116,33 @@ public class Projectile {
         // zombie standing on the same tile as the obstacle — e.g. spawned there by
         // Necromancy on top of a grave — can still be hit instead of the shot being
         // permanently stuck on the obstacle.
+        //
+        // Important: a PIERCING shot must not clamp its movement to the first zombie.
+        // Doing that made Cactus/Fume-shroom style projectiles advance one zombie per
+        // simulation tick and miss later zombies that were crossed in the same frame.
+        // Non-piercing projectiles still stop at the first zombie exactly as before.
         double obstacleFarEdge = blocker == null ? newX
                 : (direction >= 0 ? blocker + 1.0 - 1e-6 : (double) blocker);
         List<Zombie> aheadOfObstacle = engine.getZombiesCrossed(
                 row, oldX, obstacleFarEdge, direction, hitZombieIds);
         boolean zombieBlocksFirst = !aheadOfObstacle.isEmpty();
 
-        double effectiveNewX = zombieBlocksFirst
-                ? aheadOfObstacle.get(0).getX()
-                : (blocker == null ? newX : blocker);
+        boolean sweepThrough = piercing && !bouncing;
+        double effectiveNewX;
+        double collisionNewX;
+        if (sweepThrough) {
+            effectiveNewX = blocker == null ? newX : blocker;
+            collisionNewX = blocker == null ? newX : obstacleFarEdge;
+        } else {
+            effectiveNewX = zombieBlocksFirst
+                    ? aheadOfObstacle.get(0).getX()
+                    : (blocker == null ? newX : blocker);
+            collisionNewX = effectiveNewX;
+        }
         engine.transformProjectileAlongPath(this, oldX, effectiveNewX);
 
-        if (blocker != null && !zombieBlocksFirst) {
-            model.enums.ObstacleType obstacleType =
-                    engine.getGameMap().getTile(row, blocker).getObstacle();
-            int dealt = engine.damageObstacleAt(row, blocker, damage, effect.damageType());
-            boolean destroyed =
-                    engine.getGameMap().getTile(row, blocker).getObstacle() == model.enums.ObstacleType.NONE;
-            if (dealt > 0) {
-                engine.recordProjectileImpact(this, row, blocker + 0.5);
-                engine.recordEvent(sourceType + " projectile hit " + obstacleType.name()
-                        + " for " + dealt + (destroyed ? "; it was destroyed." : "."));
-            }
-        }
-
-        List<Zombie> crossed = engine.getZombiesCrossed(row, oldX, effectiveNewX, direction, hitZombieIds);
+        List<Zombie> crossed = engine.getZombiesCrossed(
+                row, oldX, collisionNewX, direction, hitZombieIds);
         for (Zombie zombie : crossed) {
             hit(zombie, engine);
             if (!active || !piercing || hitZombieIds.size() >= maxHits) {
@@ -153,6 +155,22 @@ public class Projectile {
                     row = next.getRow();
                     target = next;
                 }
+            }
+        }
+
+        // A piercing projectile that crossed one or more zombies in this frame
+        // still reaches the obstacle behind them. Non-piercing shots only damage
+        // the obstacle when no zombie intercepted the shot first.
+        if (blocker != null && active && (sweepThrough || !zombieBlocksFirst)) {
+            model.enums.ObstacleType obstacleType =
+                    engine.getGameMap().getTile(row, blocker).getObstacle();
+            int dealt = engine.damageObstacleAt(row, blocker, damage, effect.damageType());
+            boolean destroyed =
+                    engine.getGameMap().getTile(row, blocker).getObstacle() == model.enums.ObstacleType.NONE;
+            if (dealt > 0) {
+                engine.recordProjectileImpact(this, row, blocker + 0.5);
+                engine.recordEvent(sourceType + " projectile hit " + obstacleType.name()
+                        + " for " + dealt + (destroyed ? "; it was destroyed." : "."));
             }
         }
         x = effectiveNewX;

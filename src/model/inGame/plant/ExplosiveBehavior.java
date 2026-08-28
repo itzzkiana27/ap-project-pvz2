@@ -38,6 +38,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
     private static final double INSTANT_EXPLOSIVE_IDLE_SECONDS = 0.6;
     private static final double INSTANT_EXPLOSIVE_ATTACK_SECONDS = 0.5;
     private static final double SQUASH_CRUSH_LINGER_SECONDS = 0.6;
+    private static final double TANGLE_KELP_ATTACK_LINGER_SECONDS = 2.15;
 
     private final Mode mode;
 
@@ -131,7 +132,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
             return;
         }
         plant.markAttacked();
-        target.takeDamage(boostedDamage(plant, engine), DamageType.TRUE);
+        target.receiveDamage(boostedDamage(plant, engine), DamageType.TRUE, engine);
         int left = plant.getState("CRUSHES_LEFT", Integer.class, 1) - 1;
         plant.putState("CRUSHES_LEFT", left);
         if (left <= 0) {
@@ -141,10 +142,26 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
     }
 
     private void tickTangleKelp(Plant plant, GameEngine engine) {
+        if (plant.getBooleanState("TANGLE_KELP_PENDING_EXPIRE")) {
+            double expireAt = plant.getState(
+                    "TANGLE_KELP_EXPIRE_AT", Double.class, plant.getAgeSeconds());
+            if (plant.getAgeSeconds() >= expireAt) {
+                plant.expire(engine);
+            }
+            return;
+        }
         Zombie target = contactZombie(plant, engine, 0);
         if (target != null) {
-            target.takeDamage(99_999, DamageType.TRUE);
-            plant.expire(engine);
+            // Keep the model-owned kill immediate, but leave the plant actor alive
+            // long enough for the supplied attack_submerge animation to be seen.
+            // Without this linger the cleanup pass removed Tangle Kelp in the same
+            // tick in which markAttacked() would otherwise start its animation.
+            plant.markAttacked();
+            plant.putState("TANGLE_KELP_PENDING_EXPIRE", true);
+            plant.putState(
+                    "TANGLE_KELP_EXPIRE_AT",
+                    plant.getAgeSeconds() + TANGLE_KELP_ATTACK_LINGER_SECONDS);
+            target.receiveDamage(99_999, DamageType.TRUE, engine);
         }
     }
 
@@ -192,7 +209,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
             }
             case DOOM -> {
                 for (Zombie zombie : new ArrayList<>(engine.getZombies())) {
-                    zombie.takeDamage(plant.getStats().getDamage(), DamageType.NORMAL);
+                    zombie.receiveDamage(plant.getStats().getDamage(), DamageType.NORMAL, engine);
                 }
                 engine.getGameMap().setObstacle(plant.getPosition(), ObstacleType.CRATER);
             }
@@ -229,13 +246,13 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
             }
             case SQUASH -> {
                 for (Zombie zombie : engine.getRandomZombies(2)) {
-                    zombie.takeDamage(boostedDamage(plant, engine), DamageType.TRUE);
+                    zombie.receiveDamage(boostedDamage(plant, engine), DamageType.TRUE, engine);
                 }
             }
             case TANGLE_KELP -> {
                 int count = 4 + (int) plant.getStats().getSpecial("TARGET_COUNT", 0);
                 for (Zombie zombie : engine.getRandomWaterZombies(count)) {
-                    zombie.takeDamage(99_999, DamageType.TRUE);
+                    zombie.receiveDamage(99_999, DamageType.TRUE, engine);
                 }
             }
             case ICEBERG -> engine.freezeAll(10 + plant.getStats().getSpecial("FREEZE_DURATION", 0));

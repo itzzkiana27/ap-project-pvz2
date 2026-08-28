@@ -653,7 +653,12 @@ public class GameEngine implements MowerState {
             if (pos != null
                     && Math.abs(pos.getColumn() - x) <= RADIOACTIVE_PLANT_RADIUS
                     && Math.abs(pos.getRow() - y) <= RADIOACTIVE_PLANT_RADIUS) {
-                plant.takeDamage(RADIOACTIVE_PLANT_DAMAGE);
+                // Route environmental damage through the canonical plant damage
+                // pipeline so Plant-Food armor, armor-break callbacks, reactive
+                // defenders and death behavior all stay consistent.  The old
+                // compatibility takeDamage() path modified HP directly and could
+                // bypass every one of those mechanics.
+                plant.receiveDamage(RADIOACTIVE_PLANT_DAMAGE, this, null);
             }
         }
         cleanupDeadZombies();

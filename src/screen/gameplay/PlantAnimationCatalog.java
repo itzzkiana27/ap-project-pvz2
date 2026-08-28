@@ -36,7 +36,11 @@ public final class PlantAnimationCatalog {
     }
 
     private static PlantAnimationSpec.Builder mint() {
-        return PlantAnimationSpec.builder(PlantAnimationTier.MINT);
+        // Empower-mint PAMs expose intro/loop/outro but no literal "idle".
+        // Map the generic resting state to loop so collection/greenhouse/preview
+        // screens that ask for IDLE do not request a nonexistent clip.
+        return PlantAnimationSpec.builder(PlantAnimationTier.MINT)
+                .clip(PlantAnimationState.IDLE, "loop");
     }
 
 
@@ -99,14 +103,12 @@ public final class PlantAnimationCatalog {
                 .clip(PlantAnimationState.PLANT, "stage1_spawn")
                 .clip(PlantAnimationState.IDLE, "stage1_idle")
                 .clip(PlantAnimationState.ATTACK, "stage1_explode")); // confirmed: [stage1_spawn, stage1_idle, stage1_explode]
-        put(PlantType.ELECTRIC_BLUEBERRY, initial()
+        put(PlantType.ELECTRIC_BLUEBERRY, initial().idleStages(5)
                 .clip(PlantAnimationState.IDLE, "idle1_1")
-                .clip(PlantAnimationState.IDLE, "idle1_2")
-                .clip(PlantAnimationState.IDLE, "idle2_1")
-                .clip(PlantAnimationState.IDLE, "idle2_2")
-                .clip(PlantAnimationState.IDLE, "idle2_3")
-                .clip(PlantAnimationState.IDLE, "idle2_4")
-                .clip(PlantAnimationState.IDLE, "idle3_1")
+                .clip(PlantAnimationState.IDLE2, "idle1_2")
+                .clip(PlantAnimationState.IDLE3, "idle2_1")
+                .clip(PlantAnimationState.IDLE4, "idle3_1")
+                .clip(PlantAnimationState.IDLE5, "idle4_1")
                 .clip(PlantAnimationState.ATTACK, "attack"));
 
         // real clips: idle1_1, idle1_2, idle2_1..4, idle3_1..3, idle4_1..3, attack, plantfood, waterm
@@ -135,7 +137,8 @@ public final class PlantAnimationCatalog {
         put(PlantType.KIWIBEAST, initial()
                 .clip(PlantAnimationState.IDLE, "idle_stage1_")
                 .clip(PlantAnimationState.ATTACK, "attack_stage1"));
-        put(PlantType.MAGNET_SHROOM, full());
+        put(PlantType.MAGNET_SHROOM, full().idleStages(3)
+                .clip(PlantAnimationState.ATTACK, "special"));
         put(PlantType.MEGA_GATLING_PEA, initial().folder("MEGAGATLING")); // folder drops "PEA" — verify
         put(PlantType.MELON_PULT, initial());
         // The supplied Winter Melon plant PAM only exists in FULL.  The old
@@ -152,7 +155,8 @@ public final class PlantAnimationCatalog {
         put(PlantType.PHAT_BEET, full().folder("PHATBEETS")); // folder is plural — verify
         put(PlantType.POTATO_MINE, initial());
         put(PlantType.PRIMAL_POTATO_MINE, full().folder("PRIMAL_POTATOMINE"));
-        put(PlantType.TANGLE_KELP, initial()); // confirmed: [idle, attack]
+        put(PlantType.TANGLE_KELP, full().idleStages(3)
+                .clip(PlantAnimationState.ATTACK, "attack_submerge"));
         put(PlantType.FUME_SHROOM, initial().idleStages(2)
                 .clip(PlantAnimationState.ATTACK, "special")); // confirmed: [idle, idle2, special]; special = attack pose
     }
@@ -208,6 +212,24 @@ public final class PlantAnimationCatalog {
 
     public static String clipName(PlantType type, PlantAnimationState state) {
         return spec(type).clipName(state);
+    }
+
+    /** Stage-aware Kiwibeast clips from the supplied PAM. */
+    public static String kiwibeastIdleClip(int stage) {
+        int safeStage = Math.max(1, Math.min(3, stage));
+        return "idle_stage" + safeStage + "_";
+    }
+
+    /** Stage-aware Kiwibeast attack clips from the supplied PAM. */
+    public static String kiwibeastAttackClip(int stage) {
+        int safeStage = Math.max(1, Math.min(3, stage));
+        return "attack_stage" + safeStage;
+    }
+
+    /** Authored transition clip used while Kiwibeast grows to the next stage. */
+    public static String kiwibeastGrowthClip(int fromStage) {
+        int safeStage = Math.max(1, Math.min(2, fromStage));
+        return "growth_stage" + safeStage;
     }
 
     public static String resolveExistingPamPath(PlantType type, FileHandle assetRoot) {

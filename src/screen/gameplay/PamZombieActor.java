@@ -284,6 +284,17 @@ public final class PamZombieActor extends Actor {
         float centerY =
                 getY() + getHeight() * 0.5f + yOffset;
 
+        // The supplied Snorkel PAM has no dedicated swim/submerge clip. Phase 2
+        // still requires the underwater state to be visually distinguishable,
+        // so present the model's SUBMERGED flag by lowering and partially
+        // water-tinting the zombie while preserving the authored walk artwork.
+        boolean snorkelSubmerged = zombie.getType() == ZombieType.SNORKEL
+                && (zombie.getBooleanState("SUBMERGED")
+                || zombie.getBooleanState("UNDERWATER"));
+        if (snorkelSubmerged) {
+            centerY -= getHeight() * 0.18f;
+        }
+
         float hitScale = 1f;
         if (hitReactionRemaining > 0f
                 && zombie.getType() != ZombieType.PIANIST) {
@@ -390,6 +401,9 @@ public final class PamZombieActor extends Actor {
         Color originalBatchColor = new Color(batch.getColor());
         Color actorColor = getColor();
         float actorAlpha = actorColor.a * parentAlpha * deathOpacity();
+        if (snorkelSubmerged) {
+            actorAlpha *= 0.84f;
+        }
 
         /*
          * Phase 2 requires active zombie effects to be visually obvious; a
@@ -403,6 +417,12 @@ public final class PamZombieActor extends Actor {
         float tintR = actorColor.r;
         float tintG = actorColor.g;
         float tintB = actorColor.b;
+
+        if (snorkelSubmerged) {
+            tintR = 0.68f;
+            tintG = 0.86f;
+            tintB = 1.00f;
+        }
 
         // Phase 2 beauty: make a zombie that is about to cross the finish line
         // visibly dangerous. Keep this as a presentation-only pulse and let
@@ -708,14 +728,6 @@ public final class PamZombieActor extends Actor {
 
         applyBasicZombieDamageVisibility(root);
 
-        if (!partsVisibility.isEmpty()) {
-            System.out.println(
-                    "[ZombieGraphics] "
-                            + zombie.getType()
-                            + " PART VISIBILITY = "
-                            + partsVisibility
-            );
-        }
     }
 
     /**

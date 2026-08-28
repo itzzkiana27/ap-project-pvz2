@@ -32,7 +32,7 @@ public class DefenderBehavior implements PlantBehavior {
                     if (plant.getBooleanState("PLANT_FOOD_REFLECT")) {
                         reflect *= 2;
                     }
-                    attacker.takeDamage(reflect, DamageType.NORMAL);
+                    attacker.receiveDamage(reflect, DamageType.NORMAL, engine);
                 }
             }
             case GARLIC -> engine.moveZombieToAdjacentLane(attacker);
@@ -55,19 +55,31 @@ public class DefenderBehavior implements PlantBehavior {
             plant.putState("PLANT_FOOD_REFLECT", false);
         }
         if (mode == Mode.EXPLODE_O_NUT) {
-            plant.markAttacked();
-            engine.damageArea(plant.getPosition(), 1, 1,
-                    plant.getStats().getDamage(), DamageType.NORMAL);
+            detonateExplodeONutOnce(plant, engine);
         }
     }
 
     @Override
     public void onDeath(Plant plant, GameEngine engine) {
         if (mode == Mode.EXPLODE_O_NUT) {
-            plant.markAttacked();
-            engine.damageArea(plant.getPosition(), 1, 1,
-                    plant.getStats().getDamage(), DamageType.NORMAL);
+            detonateExplodeONutOnce(plant, engine);
         }
+    }
+
+    /**
+     * Explode-o-nut can lose its Plant-Food shell and its final HP in the same
+     * damage call. In that case Plant.receiveDamage() legitimately invokes both
+     * onArmorBroken() and onDeath(); guard the actual blast so one bite cannot
+     * create two overlapping explosions.
+     */
+    private void detonateExplodeONutOnce(Plant plant, GameEngine engine) {
+        if (plant.getBooleanState("EXPLODE_O_NUT_DETONATED")) {
+            return;
+        }
+        plant.putState("EXPLODE_O_NUT_DETONATED", true);
+        plant.markAttacked();
+        engine.damageArea(plant.getPosition(), 1, 1,
+                plant.getStats().getDamage(), DamageType.NORMAL);
     }
 
     @Override

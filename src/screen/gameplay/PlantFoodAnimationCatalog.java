@@ -66,7 +66,8 @@ public final class PlantFoodAnimationCatalog {
         sequence(PlantType.GOO_PEASHOOTER, step("plantfood", 2.30f));
         sequence(PlantType.MEGA_GATLING_PEA, step("plantfood", 3.00f));
         // Sea-shroom's supplied asset calls the Plant Food clip simply "pf".
-        sequence(PlantType.SEA_SHROOM, step("pf", 2.20f));
+        // animations.json reports an authored duration of 1.6333 seconds.
+        sequence(PlantType.SEA_SHROOM, step("pf", 1.6333f));
         sequence(PlantType.PUFF_SHROOM,
                 step("plantfood_on", .30f), step("plantfood", 1.90f), step("plantfood_off", .7667f));
         sequence(PlantType.FUME_SHROOM, step("plantfood", 5.3333f));

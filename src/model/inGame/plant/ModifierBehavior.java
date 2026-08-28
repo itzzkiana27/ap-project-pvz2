@@ -47,6 +47,10 @@ public class ModifierBehavior extends AbstractTimedBehavior {
             double range = 5.0 + plant.getStats().getSpecial("RANGE", 0);
             Zombie target = engine.findNearestMetalZombie(plant.getPosition(), range);
             if (target != null && target.removeMetalArmor()) {
+                // Drive the supplied Magnet-shroom "special" animation whenever
+                // a normal magnet action succeeds. Previously the armor vanished
+                // in the model while the plant visually stayed in its idle loop.
+                plant.markAttacked();
                 engine.recordEvent("Magnet-shroom removed metal armor from " + target.getName() + ".");
             }
         }

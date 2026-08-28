@@ -89,11 +89,9 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
             plant.markAttacked();
             plant.putState("GRAPESHOT_ATTACK_STARTED", true);
             justStartedAttack = true;
-            System.out.println("[Grapeshot] attack started at age=" + age);
         }
 
         if (!justStartedAttack && age >= GRAPESHOT_IDLE_SECONDS + GRAPESHOT_ATTACK_SECONDS) {
-            System.out.println("[Grapeshot] detonating at age=" + age);
             detonateGrapeshot(plant, engine);
         }
     }
@@ -182,13 +180,16 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
         if (target == null || !ready(plant, deltaSeconds, 0.25)) {
             return;
         }
-        System.out.println("[Chomper] biting " + target.getName());
         plant.markAttacked();
         target.receiveDamage(Integer.MAX_VALUE, DamageType.TRUE, engine);
         plant.putState("DIGEST_UNTIL", plant.getAgeSeconds() + digest);
         engine.recordEvent("Chomper swallowed " + target.getName() + ".");
     }
     private void tickWasabiWhip(Plant plant, GameEngine engine, double deltaSeconds) {
+        // Wasabi Whip is a heat source even while it is not actively punching.
+        // Match Pepper-pult's environmental warming behavior so adjacent ice
+        // tiles do not remain frozen beside a fire-family melee plant.
+        engine.clearIce(plant.getPosition(), 1);
         if (!hasLaneContact(plant, engine, 1)
                 || !ready(plant, deltaSeconds, plant.getStats().getActionInterval())) {
             return;
@@ -203,7 +204,12 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
     }
 
     private void tickKiwibeast(Plant plant, GameEngine engine, double deltaSeconds) {
+        int previousStage = plant.getState("KIWIBEAST_STAGE", Integer.class, 1);
         int stage = plant.getAgeSeconds() >= 72.0 ? 3 : plant.getAgeSeconds() >= 24.0 ? 2 : 1;
+        if (stage != previousStage) {
+            plant.putState("KIWIBEAST_GROWTH_FROM", previousStage);
+            plant.putState("KIWIBEAST_GROWTH_AT", plant.getAgeSeconds());
+        }
         plant.putState("KIWIBEAST_STAGE", stage);
         if (engine.getZombiesInArea(plant.getPosition(), 1, 1).isEmpty()
                 || !ready(plant, deltaSeconds, plant.getStats().getActionInterval())) {
@@ -275,8 +281,12 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
                 }
                 plant.putState("DIGEST_UNTIL", plant.getAgeSeconds());
             }
-            case WASABI_WHIP -> engine.damageArea(
-                    plant.getPosition(), 1, 1, boostedDamage(plant, engine) * 4, DamageType.FIRE);
+            case WASABI_WHIP -> {
+                engine.clearIce(plant.getPosition(), 1);
+                engine.damageArea(
+                        plant.getPosition(), 1, 1,
+                        boostedDamage(plant, engine) * 4, DamageType.FIRE);
+            }
             case KIWIBEAST -> engine.damageArea(
                     plant.getPosition(), 2, 2, boostedDamage(plant, engine) * 6, DamageType.NORMAL);
             case SWEET_POTATO -> {
