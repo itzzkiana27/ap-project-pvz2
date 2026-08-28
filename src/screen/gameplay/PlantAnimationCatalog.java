@@ -52,6 +52,9 @@ public final class PlantAnimationCatalog {
         put(PlantType.ENFORCE_MINT, mint().folder("ENFORCEMINT"));   // confirmed: [intro, loop, outro]; folder default ENFORCEMINT matches
         put(PlantType.REINFORCE_MINT, mint().folder("REINFORCEMINT")); // confirmed: [intro, loop, outro]; folder default REINFORCEMINT matches
         put(PlantType.ENCHANT_MINT, mint().folder("ENCHANTMINT"));   // confirmed: [intro, loop, outro]; folder default ENCHANTMINT matches
+        // "Pierce-mint" is the project-facing name for the piercing family.
+        // The supplied PvZ2 asset for that family is Spear-mint.
+        put(PlantType.PIERCE_MINT, mint().folder("SPEARMINT"));
         put(PlantType.SUN_SHROOM, initial()
                 .clip(PlantAnimationState.IDLE, "idle_stage3")
                 .clip(PlantAnimationState.ATTACK, "special_stage1"));
@@ -90,6 +93,7 @@ public final class PlantAnimationCatalog {
                 .clip(PlantAnimationState.ATTACK, "attack"));
         put(PlantType.CHERRY_BOMB, full());
         put(PlantType.CHOMPER, initial().idleStages(4));
+        put(PlantType.WASABI_WHIP, initial());
         put(PlantType.CITRON, full().idleStages(2)); // charge→idle play once, then loops idle2; attack→recovery handled in GameplayScreen
         put(PlantType.DOOM_SHROOM, full()
                 .clip(PlantAnimationState.PLANT, "stage1_spawn")
@@ -116,7 +120,12 @@ public final class PlantAnimationCatalog {
         put(PlantType.GOLD_BLOOM, initial().idleStages(3)); // attack clip name already defaults to "attack" — matches spec as-is
         put(PlantType.GOO_PEASHOOTER, initial().idleStages(3));
         put(PlantType.GRAPESHOT, initial());
-        put(PlantType.GRAVE_BUSTER, initial());
+        // Grave Buster's PAM has no "idle" clip.  Its visible chew cycle is
+        // named "attack" (with "attack1" as the alternate/finish clip).
+        // Asking libPVZ for "idle" made the planted Grave Buster disappear.
+        put(PlantType.GRAVE_BUSTER, initial()
+                .clip(PlantAnimationState.IDLE, "attack")
+                .clip(PlantAnimationState.ATTACK, "attack1"));
         put(PlantType.HOT_POTATO, full());
         put(PlantType.HYPNO_SHROOM, initial());
         put(PlantType.ICE_SHROOM, full());
@@ -129,6 +138,10 @@ public final class PlantAnimationCatalog {
         put(PlantType.MAGNET_SHROOM, full());
         put(PlantType.MEGA_GATLING_PEA, initial().folder("MEGAGATLING")); // folder drops "PEA" — verify
         put(PlantType.MELON_PULT, initial());
+        // The supplied Winter Melon plant PAM only exists in FULL.  The old
+        // implicit fallback happened to find it, but an explicit spec avoids
+        // future "missing PAM" regressions and keeps the roster auditable.
+        put(PlantType.WINTER_MELON, full());
         put(PlantType.PEA_POD, full().idleStages(5));
         put(PlantType.PEASHOOTER, initial());
         put(PlantType.PEPPER_PULT, full());
@@ -198,6 +211,13 @@ public final class PlantAnimationCatalog {
     }
 
     public static String resolveExistingPamPath(PlantType type, FileHandle assetRoot) {
+        // These two are project-specific bonus plants.  The supplied PvZ2 PAM
+        // pack has no CATTAIL/CATTAILMINT animation at all, so callers should
+        // deliberately use their collection artwork as a static fallback
+        // instead of hammering libPVZ with a path that can never exist.
+        if (type == PlantType.CAT_TAIL || type == PlantType.CATTAIL_MINT) {
+            return null;
+        }
         if (assetRoot == null) {
             return pamPath(type);
         }

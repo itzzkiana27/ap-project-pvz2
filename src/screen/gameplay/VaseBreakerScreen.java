@@ -928,7 +928,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
 
         String pamPath = pamPlayer == null ? null
                 : PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
-        if (pamPath != null) {
+        if (pamPlayer != null) {
             dragGhost = new PamEnvironmentActor(
                     pamPlayer,
                     pamPath,
@@ -936,6 +936,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                     PLANT_PAM_SCALE,
                     0f,
                     0f);
+            dragGhost.setFallbackTexture(plantTexture(type));
             dragGhost.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
             dragGhost.resumeIdleCycle();
             dragGhost.setTouchable(Touchable.disabled);
@@ -1129,6 +1130,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
             String clip = plantVisualClip(plant);
             PamEnvironmentActor animation = new PamEnvironmentActor(
                     pamPlayer, pamPath, clip, PLANT_PAM_SCALE, 0f, 0f);
+            animation.setFallbackTexture(plantTexture(plant.getType()));
             animation.setName("plant-animation");
             animation.setIdleClips(PlantAnimationCatalog.idleClipSequence(plant.getType()));
             if (java.util.Objects.equals(clip, PlantAnimationCatalog.clipName(

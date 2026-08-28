@@ -120,6 +120,9 @@ public final class SimulationPlantActorManager {
             String clip = restingClip(plant);
             PamEnvironmentActor animation = new PamEnvironmentActor(
                     pamPlayer, path, clip, PLANT_PAM_SCALE, 0f, 0f);
+            if (fallbackTexture != null) {
+                animation.setFallbackTexture(fallbackTexture.apply(plant.getType()));
+            }
             animation.setName("plant-animation");
             animation.setIdleClips(PlantAnimationCatalog.idleClipSequence(plant.getType()));
             if (Objects.equals(clip, PlantAnimationCatalog.clipName(

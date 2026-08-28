@@ -3,6 +3,7 @@ package screen.gameplay;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import pvz.libpvz.pam.PamPlayer;
@@ -36,6 +37,7 @@ public final class PamEnvironmentActor extends Actor {
     private int plantFoodSequence;
     private boolean plantFoodSequenceInitialized;
     private boolean mirroredX;
+    private Texture fallbackTexture;
 
     public PamEnvironmentActor(
             PamPlayer player,
@@ -59,6 +61,16 @@ public final class PamEnvironmentActor extends Actor {
 
     public void setTimeScale(float timeScale) {
         this.timeScale = timeScale <= 0f ? 1f : timeScale;
+    }
+
+    /**
+     * Optional static artwork used when a project plant has no PAM in the
+     * supplied PvZ2 pack, or when an optional PAM/clip fails at runtime.
+     * Keeping the fallback on the same actor preserves drag positioning,
+     * damage wobble and the generic Plant Food pulse.
+     */
+    public void setFallbackTexture(Texture fallbackTexture) {
+        this.fallbackTexture = fallbackTexture;
     }
 
     /**
@@ -192,6 +204,7 @@ public final class PamEnvironmentActor extends Actor {
     public void draw(Batch batch, float parentAlpha) {
         super.draw(batch, parentAlpha);
         if (failed || player == null || pamPath == null || clip == null) {
+            drawFallback(batch, parentAlpha);
             return;
         }
         float centerX = getX() + getWidth() * 0.5f + xOffset;
@@ -228,6 +241,7 @@ public final class PamEnvironmentActor extends Actor {
         Color actorColor = getColor();
         float actorAlpha = actorColor.a * parentAlpha;
         batch.setColor(actorColor.r, actorColor.g, actorColor.b, actorAlpha);
+        boolean fallbackAfterFailure = false;
         try {
             player.draw(batch, pamPath, clip, stateTime,
                     centerX, centerY, drawScaleX, drawScaleY, true);
@@ -254,10 +268,63 @@ public final class PamEnvironmentActor extends Actor {
         } catch (RuntimeException exception) {
             // A missing optional asset should never take down the gameplay screen.
             failed = true;
+            fallbackAfterFailure = true;
             Gdx.app.error("PamEnvironmentActor",
                     "Could not render PAM " + pamPath + " clip " + clip, exception);
         } finally {
             batch.setColor(originalBatchColor);
+        }
+        if (fallbackAfterFailure) {
+            drawFallback(batch, parentAlpha);
+        }
+    }
+
+    private void drawFallback(Batch batch, float parentAlpha) {
+        if (fallbackTexture == null || getWidth() <= 0f || getHeight() <= 0f) {
+            return;
+        }
+
+        float centerX = getX() + getWidth() * 0.5f + xOffset;
+        float centerY = getY() + getHeight() * 0.5f + yOffset;
+        float widthScale = 1f;
+        float heightScale = 1f;
+
+        if (damageReactionRemaining > 0f) {
+            float progress = 1f - damageReactionRemaining / DAMAGE_REACTION_SECONDS;
+            float pulse = (float) Math.sin(progress * Math.PI);
+            centerX += (float) Math.sin(progress * Math.PI * 2.0) * 2.7f;
+            centerY -= pulse * 0.7f;
+            widthScale *= 1f + pulse * 0.022f;
+            heightScale *= 1f - pulse * 0.015f;
+        }
+        if (plantFoodPulseRemaining > 0f) {
+            float progress = 1f - plantFoodPulseRemaining / PLANT_FOOD_PULSE_SECONDS;
+            float pulse = (float) Math.sin(progress * Math.PI);
+            centerY += pulse * 1.1f;
+            widthScale *= 1f + pulse * 0.030f;
+            heightScale *= 1f + pulse * 0.030f;
+        }
+
+        float textureWidth = Math.max(1f, fallbackTexture.getWidth());
+        float textureHeight = Math.max(1f, fallbackTexture.getHeight());
+        float fit = Math.min(getWidth() / textureWidth, getHeight() / textureHeight) * 0.78f;
+        float drawWidth = textureWidth * fit * widthScale;
+        float drawHeight = textureHeight * fit * heightScale;
+        if (mirroredX) {
+            drawWidth = -drawWidth;
+        }
+
+        Color original = new Color(batch.getColor());
+        Color actorColor = getColor();
+        batch.setColor(actorColor.r, actorColor.g, actorColor.b, actorColor.a * parentAlpha);
+        try {
+            batch.draw(fallbackTexture,
+                    centerX - drawWidth * 0.5f,
+                    centerY - drawHeight * 0.5f,
+                    drawWidth,
+                    drawHeight);
+        } finally {
+            batch.setColor(original);
         }
     }
 }

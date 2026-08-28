@@ -54,7 +54,7 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final Set<PlantType> MINT_TYPES = Set.of(
             PlantType.ENLIGHTEN_MINT, PlantType.APPEASE_MINT, PlantType.ARMA_MINT,
             PlantType.BOMBARD_MINT, PlantType.ENFORCE_MINT, PlantType.REINFORCE_MINT,
-            PlantType.ENCHANT_MINT);
+            PlantType.ENCHANT_MINT, PlantType.PIERCE_MINT, PlantType.CATTAIL_MINT);
     private static final Set<PlantType> DEFENDER_DAMAGE_TYPES = Set.of(
             PlantType.WALL_NUT, PlantType.TALL_NUT, PlantType.ENDURIAN,
             PlantType.GARLIC, PlantType.EXPLODE_O_NUT);
@@ -492,6 +492,7 @@ public final class ScoredGameBoardScreen implements Screen {
                                     PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot),
                                     plantIdleClip(type),
                                     PLANT_PAM_SCALE, 0f, 0f);
+                            dragGhost.setFallbackTexture(loadPlantIcon(type));
                             dragGhost.setVisible(true);
                             pickupLayer.addActor(dragGhost);
                         }
@@ -759,6 +760,7 @@ public final class ScoredGameBoardScreen implements Screen {
                 0f,
                 0f
         );
+        idle.setFallbackTexture(loadPlantIcon(type));
 
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
 

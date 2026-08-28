@@ -254,7 +254,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private static final Set<PlantType> MINT_TYPES = Set.of(
             PlantType.ENLIGHTEN_MINT, PlantType.APPEASE_MINT, PlantType.ARMA_MINT,
             PlantType.BOMBARD_MINT, PlantType.ENFORCE_MINT, PlantType.REINFORCE_MINT,
-            PlantType.ENCHANT_MINT);
+            PlantType.ENCHANT_MINT, PlantType.PIERCE_MINT, PlantType.CATTAIL_MINT);
 
     private static final ZombieType[] ZOMBIE_TEST_TYPES = {
             ZombieType.NORMAL,
@@ -301,8 +301,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     }
 
     private String plantIdlePam(PlantType type) {
-        String resolved = PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
-        return resolved != null ? resolved : PlantAnimationCatalog.pamPath(type);
+        // A null path is intentional for project-specific plants that have no
+        // PAM in the supplied asset pack.  PamEnvironmentActor then renders
+        // the plant's collection artwork instead of trying an invalid path.
+        return PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
     }
 
     private String plantIdleClip(PlantType type) {
@@ -2381,6 +2383,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         if (pamPlayer != null) {
             dragGhost = new PamEnvironmentActor(
                     pamPlayer, plantIdlePam(type), plantIdleClip(type), PLANT_PAM_SCALE, 0f, 0f);
+            dragGhost.setFallbackTexture(loadPlantIcon(type));
 
             dragGhost.setVisible(true);
             pickupLayer.addActor(dragGhost);
@@ -2538,7 +2541,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         Result<String> result = boardController.plantImitater(copiedType, column, row);
         showAction(result.getMessage());
         if (result.getStatus()) {
-            spawnPlantedIdleActor(PlantType.IMITATER, row, column);
+            // The model immediately behaves as the copied plant.  Rendering the
+            // Imitater PAM here made later copied attack/Plant-Food clip names get
+            // applied to the wrong animation file, which could make the actor
+            // disappear as soon as it acted.  Show the effective plant instead.
+            spawnPlantedIdleActor(copiedType, row, column);
         }
     }
 
@@ -2572,6 +2579,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                   : "idle";
         PamEnvironmentActor idle = new PamEnvironmentActor(
                 pamPlayer, plantIdlePam(type), initialClip, PLANT_PAM_SCALE, 0f, 0f);
+        idle.setFallbackTexture(loadPlantIcon(type));
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
@@ -2593,6 +2601,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         Rectangle cell = layout.cellBounds(row, column);
         PamEnvironmentActor supportActor = new PamEnvironmentActor(
                 pamPlayer, plantIdlePam(type), plantIdleClip(type), PLANT_PAM_SCALE, 0f, 0f);
+        supportActor.setFallbackTexture(loadPlantIcon(type));
         supportActor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         supportActor.resumeIdleCycle();
         float[] bounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
@@ -2618,6 +2627,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         Rectangle cell = layout.cellBounds(row, column);
         PamEnvironmentActor armorActor = new PamEnvironmentActor(
                 pamPlayer, plantIdlePam(type), "idle", PLANT_PAM_SCALE, 0f, 0f);
+        armorActor.setFallbackTexture(loadPlantIcon(type));
         armorActor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         armorActor.resumeIdleCycle();
         float[] bounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
@@ -2719,9 +2729,9 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 continue;
             }
 
-            PlantType visualType = plant.getType() == PlantType.IMITATER
-                    ? PlantType.IMITATER
-                    : plant.getEffectiveType();
+            // Imitater already exposes the copied definition as its effective
+            // type, so the restored actor must use that same PAM as its behavior.
+            PlantType visualType = plant.getEffectiveType();
             spawnPlantedIdleActor(visualType, row, column);
         }
     }

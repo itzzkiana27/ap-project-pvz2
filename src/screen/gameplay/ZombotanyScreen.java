@@ -611,6 +611,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                     pamPlayer, path,
                     PlantAnimationCatalog.clipName(type, PlantAnimationState.IDLE),
                     PLANT_PAM_SCALE, 0f, 0f);
+            animation.setFallbackTexture(plantTexture(type));
             animation.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
             animation.resumeIdleCycle();
             animation.setColor(1f, 1f, 1f, .72f);
@@ -745,6 +746,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                     pamPlayer, path,
                     PlantAnimationCatalog.clipName(headType, PlantAnimationState.IDLE),
                     .36f, 0f, 0f);
+            head.setFallbackTexture(plantTexture(headType));
             head.setName("trait-animation");
             head.setMirroredX(trait == ZombotanyTrait.PEASHOOTER);
             head.setIdleClips(PlantAnimationCatalog.idleClipSequence(headType));
