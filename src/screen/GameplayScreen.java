@@ -171,6 +171,11 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private Group coinCheatButton;
     private Group gemCheatButton;
     private final Map<String, PamEnvironmentActor> placedPlantActors = new LinkedHashMap<>();
+    // Lily Pad occupies Tile.supportPlant, not Tile.primaryPlant. Keeping it in
+    // its own actor map prevents the primary plant above it from replacing the
+    // pad and prevents the cleanup pass from removing the pad simply because
+    // getPrimaryPlant() is null.
+    private final Map<String, PamEnvironmentActor> placedSupportPlantActors = new LinkedHashMap<>();
     // Pumpkin is a real armor-layer plant and must not replace/corrupt the
     // primary plant actor underneath it.
     private final Map<String, PamEnvironmentActor> placedArmorPlantActors = new LinkedHashMap<>();
@@ -398,6 +403,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         missionIntroActive = true;
         finishedEngine = null;
         placedPlantActors.clear();
+        placedSupportPlantActors.clear();
         placedArmorPlantActors.clear();
         placedPlantTypes.clear();
         nutPlantFoodArmorActors.clear();
@@ -2551,6 +2557,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         if (pamPlayer == null) {
             return;
         }
+        if (type == PlantType.LILY_PAD) {
+            spawnSupportPlantIdleActor(type, row, column);
+            return;
+        }
         if (type == PlantType.PUMPKIN) {
             spawnArmorPlantIdleActor(type, row, column);
             return;
@@ -2572,6 +2582,31 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         String key = row + "," + column;
         placedPlantActors.put(key, idle);
         placedPlantTypes.put(key, type);
+    }
+
+    private void spawnSupportPlantIdleActor(PlantType type, int row, int column) {
+        String key = row + "," + column;
+        PamEnvironmentActor old = placedSupportPlantActors.remove(key);
+        if (old != null) {
+            old.remove();
+        }
+        Rectangle cell = layout.cellBounds(row, column);
+        PamEnvironmentActor supportActor = new PamEnvironmentActor(
+                pamPlayer, plantIdlePam(type), plantIdleClip(type), PLANT_PAM_SCALE, 0f, 0f);
+        supportActor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+        supportActor.resumeIdleCycle();
+        float[] bounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
+        supportActor.setBounds(bounds[0], bounds[1], bounds[2], bounds[3]);
+        entityLayer.addActor(supportActor);
+
+        // A support plant must always stay behind the primary/armor layers in
+        // the same tile. This also handles save/load where all three actors can
+        // be reconstructed during the same frame.
+        PamEnvironmentActor primary = placedPlantActors.get(key);
+        if (primary != null) {
+            supportActor.setZIndex(Math.max(0, primary.getZIndex() - 1));
+        }
+        placedSupportPlantActors.put(key, supportActor);
     }
 
     private void spawnArmorPlantIdleActor(PlantType type, int row, int column) {
@@ -2617,6 +2652,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private void removePlantedActor(int row, int column) {
         String key = row + "," + column;
         PamEnvironmentActor existing = placedPlantActors.remove(key);
+        PamEnvironmentActor supportPlantActor = placedSupportPlantActors.remove(key);
         PamEnvironmentActor armorPlantActor = placedArmorPlantActors.remove(key);
         NutPlantFoodArmorActor armorOverlay = nutPlantFoodArmorActors.remove(key);
         placedPlantTypes.remove(key);
@@ -2627,6 +2663,9 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         bowlingBulbReloadStartedAt.remove(key);
         if (existing != null) {
             existing.remove();
+        }
+        if (supportPlantActor != null) {
+            supportPlantActor.remove();
         }
         if (armorPlantActor != null) {
             armorPlantActor.remove();
@@ -2659,6 +2698,12 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
             model.Tile tile = currentEngine.getGameMap().getTile(row, column);
             String key = row + "," + column;
+            if (tile.getSupportPlant() == plant && plant.getEffectiveType() == PlantType.LILY_PAD) {
+                if (!placedSupportPlantActors.containsKey(key)) {
+                    spawnSupportPlantIdleActor(PlantType.LILY_PAD, row, column);
+                }
+                continue;
+            }
             if (tile.getArmorPlant() == plant && plant.getEffectiveType() == PlantType.PUMPKIN) {
                 if (!placedArmorPlantActors.containsKey(key)) {
                     spawnArmorPlantIdleActor(PlantType.PUMPKIN, row, column);
@@ -2682,7 +2727,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     }
 
     private void removeFinishedPlantActors(GameEngine currentEngine) {
-        if (currentEngine == null || placedPlantActors.isEmpty()) {
+        if (currentEngine == null
+                || (placedPlantActors.isEmpty() && placedSupportPlantActors.isEmpty())) {
             return;
         }
 
@@ -2717,6 +2763,29 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 } else {
                     removePlantedActor(row, column);
                 }
+            }
+        }
+
+        // Support-layer cleanup is independent from the primary layer. Lily Pad
+        // can legitimately exist by itself, so checking getPrimaryPlant() is
+        // not a valid signal for whether its actor should survive.
+        for (String key : new ArrayList<>(placedSupportPlantActors.keySet())) {
+            String[] coordinates = key.split(",");
+            if (coordinates.length != 2) {
+                continue;
+            }
+            try {
+                int row = Integer.parseInt(coordinates[0]);
+                int column = Integer.parseInt(coordinates[1]);
+                Plant support = currentEngine.getGameMap().getTile(row, column).getSupportPlant();
+                if (support == null || support.isDead()) {
+                    PamEnvironmentActor actor = placedSupportPlantActors.remove(key);
+                    if (actor != null) {
+                        actor.remove();
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed visual bookkeeping keys rather than breaking gameplay.
             }
         }
     }
@@ -2821,7 +2890,42 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 }
             }
         }
+        syncSupportPlantAnimations(currentEngine);
         syncArmorPlantAnimations(currentEngine);
+    }
+
+    private void syncSupportPlantAnimations(GameEngine currentEngine) {
+        for (String key : new ArrayList<>(placedSupportPlantActors.keySet())) {
+            String[] coordinates = key.split(",");
+            if (coordinates.length != 2) {
+                continue;
+            }
+            int row;
+            int column;
+            try {
+                row = Integer.parseInt(coordinates[0]);
+                column = Integer.parseInt(coordinates[1]);
+            } catch (NumberFormatException exception) {
+                continue;
+            }
+
+            Plant support = currentEngine.getGameMap().getTile(row, column).getSupportPlant();
+            PamEnvironmentActor actor = placedSupportPlantActors.get(key);
+            if (support == null || support.isDead()) {
+                if (actor != null) {
+                    actor.remove();
+                }
+                placedSupportPlantActors.remove(key);
+                continue;
+            }
+
+            syncBeachTurbinePlantPosition(currentEngine, support, row, column, actor);
+            actor.setDamageSequence(support.getState(
+                    "HIT_REACTION_SEQUENCE", Integer.class, 0));
+            if (!applyPlantFoodAnimation(actor, support, support.getEffectiveType())) {
+                actor.resumeIdleCycle();
+            }
+        }
     }
 
     private void syncArmorPlantAnimations(GameEngine currentEngine) {

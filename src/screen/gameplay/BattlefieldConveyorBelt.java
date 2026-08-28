@@ -34,19 +34,18 @@ import java.util.function.Function;
  */
 public final class BattlefieldConveyorBelt {
     private static final float ROOT_X = 12f;
-    private static final float ROOT_Y = 286f;
+    private static final float ROOT_Y = 130f;
     private static final float ROOT_WIDTH = 94f;
-    private static final float ROOT_HEIGHT = 322f;
+    private static final float ROOT_HEIGHT = 410f;
     private static final float CARD_WIDTH = 76f;
     private static final float CARD_HEIGHT = 58f;
     private static final float DRAG_THRESHOLD = 5f;
 
     /*
-     * Leave an explicit HUD-safe band above the belt. The old 312+338=650
-     * top edge sat only four virtual pixels below the sun HUD (y=654), so the
-     * authentic conveyor cap/title could visually overlap it after viewport
-     * scaling. 286+322=608 keeps the belt clear of the sun counter while
-     * preserving enough vertical room for the moving packet stack.
+     * Keep the whole conveyor inside the left-side HUD-safe corridor. The top
+     * now ends at y=540, well below the sun counter (starts at y=654), while
+     * the bottom starts at y=130, safely above the Plant Food bank. The taller
+     * middle section also lets normal packet counts sit without card overlap.
      */
 
     private final Texture whiteTexture;
@@ -252,9 +251,14 @@ public final class BattlefieldConveyorBelt {
             return;
         }
         float available = packetLayer.getHeight();
+        // Use true non-overlapping spacing whenever the belt has enough room.
+        // Only compress the stack when an unusually large backlog physically
+        // cannot fit; the previous CARD_HEIGHT - 8 cap forced every multi-card
+        // conveyor to overlap even with plenty of empty space.
+        float idealSpacing = CARD_HEIGHT + 4f;
         float spacing = cards.size() == 1 ? 0f
-                : Math.min(CARD_HEIGHT - 8f,
-                Math.max(24f, (available - CARD_HEIGHT) / (cards.size() - 1f)));
+                : Math.min(idealSpacing,
+                Math.max(28f, (available - CARD_HEIGHT) / (cards.size() - 1f)));
         float y = 1f;
         for (int index = 0; index < cards.size(); index++) {
             MovingPacketCard card = cards.get(index);
