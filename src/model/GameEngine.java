@@ -390,6 +390,7 @@ public class GameEngine implements MowerState {
         if (chargeSun && sun < plant.getCost()) {
             throw new IllegalStateException("Not enough sun.");
         }
+        ensureBossTilePlantable(position);
         Plant stacked = stackPeaPod(type, position, plant);
         if (stacked != null) {
             return stacked;
@@ -435,6 +436,7 @@ public class GameEngine implements MowerState {
         if (chargeSun && sun < plant.getCost()) {
             throw new IllegalStateException("Not enough sun.");
         }
+        ensureBossTilePlantable(position);
         if (chargeSun) {
             sun -= plant.getCost();
         }
@@ -444,6 +446,12 @@ public class GameEngine implements MowerState {
 
     public Plant plantImitater(PlantType copiedType, int imitaterLevel, Position position) {
         return plantImitater(copiedType, imitaterLevel, position, true, true);
+    }
+
+    private void ensureBossTilePlantable(Position position) {
+        if (zombossState != null && zombossState.isCellBurning(position)) {
+            throw new IllegalStateException("This tile is burning and cannot be planted for a few seconds.");
+        }
     }
 
     public void placePlantForFree(Plant plant, Position position) {

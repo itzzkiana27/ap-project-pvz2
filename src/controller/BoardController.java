@@ -88,6 +88,11 @@ public class BoardController {
             result.appendToMessage("invalid tile");
             return result;
         }
+        if (engine.getZombossState() != null
+                && engine.getZombossState().isCellBurning(position)) {
+            result.appendToMessage("this tile is burning");
+            return result;
+        }
 
         boolean freePreWave = isFreePreWavePlanting();
 
@@ -157,6 +162,7 @@ public class BoardController {
         if (message.contains("recharging")) return "this plant is still recharging";
         if (message.contains("sun")) return "not enough sun";
         if (message.contains("five heads")) return "pea pod already has five heads";
+        if (message.toLowerCase().contains("burning")) return "this tile is burning";
         return "this tile does not permit that plant";
     }
 

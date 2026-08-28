@@ -34,12 +34,20 @@ import java.util.function.Function;
  */
 public final class BattlefieldConveyorBelt {
     private static final float ROOT_X = 12f;
-    private static final float ROOT_Y = 312f;
+    private static final float ROOT_Y = 286f;
     private static final float ROOT_WIDTH = 94f;
-    private static final float ROOT_HEIGHT = 338f;
+    private static final float ROOT_HEIGHT = 322f;
     private static final float CARD_WIDTH = 76f;
     private static final float CARD_HEIGHT = 58f;
     private static final float DRAG_THRESHOLD = 5f;
+
+    /*
+     * Leave an explicit HUD-safe band above the belt. The old 312+338=650
+     * top edge sat only four virtual pixels below the sun HUD (y=654), so the
+     * authentic conveyor cap/title could visually overlap it after viewport
+     * scaling. 286+322=608 keeps the belt clear of the sun counter while
+     * preserving enough vertical room for the moving packet stack.
+     */
 
     private final Texture whiteTexture;
     private final Texture cardTexture;

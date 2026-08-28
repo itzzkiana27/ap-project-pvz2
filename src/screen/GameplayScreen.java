@@ -468,7 +468,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         entityLayer.setSize(VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
         stage.addActor(entityLayer);
 
-        zombossBattleLayer = new ZombossBattleLayer(layout, pamPlayer);
+        zombossBattleLayer = new ZombossBattleLayer(layout, pamPlayer, whiteTexture);
         entityLayer.addActor(zombossBattleLayer.actor());
         zombossBattleLayer.sync(engine());
 
@@ -2749,6 +2749,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             }
             PamEnvironmentActor actor = entry.getValue();
             PlantType type = plant.getEffectiveType();
+            syncBeachTurbinePlantPosition(currentEngine, plant, row, column, actor);
             syncNutPlantFoodArmor(key, plant, type, row, column, actor);
 
             // Drive damage feedback from a monotonically increasing model signal.
@@ -2847,6 +2848,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 continue;
             }
             PlantType type = armorPlant.getEffectiveType();
+            syncBeachTurbinePlantPosition(currentEngine, armorPlant, row, column, actor);
             actor.setDamageSequence(armorPlant.getState(
                     "HIT_REACTION_SEQUENCE", Integer.class, 0));
             if (!applyPlantFoodAnimation(actor, armorPlant, type)) {
@@ -2893,6 +2895,46 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         overlay.setArmorFraction((double) armor / armorMax);
         overlay.setDamageSequence(plant.getState(
                 "ARMOR_HIT_REACTION_SEQUENCE", Integer.class, 0));
+        syncBeachTurbineOverlayPosition(engine(), plant, row, column, overlay);
+    }
+
+    /**
+     * During the Big Wave Beach turbine, keep the model plant in its tile until
+     * it reaches the mouth but slide its actor continuously toward Zomboss.
+     * This avoids corrupting support/primary/armor tile ownership while still
+     * satisfying the visible pull behavior required by the boss attack.
+     */
+    private void syncBeachTurbinePlantPosition(
+            GameEngine currentEngine, Plant plant, int row, int column, Actor actor
+    ) {
+        if (actor == null) return;
+        Rectangle cell = layout.cellBounds(row, column);
+        float[] base = scaledBounds(cell, PLANT_ANIMATION_SCALE);
+        float shift = beachTurbineShiftX(currentEngine, plant, cell);
+        actor.setBounds(base[0] + shift, base[1], base[2], base[3]);
+    }
+
+    private void syncBeachTurbineOverlayPosition(
+            GameEngine currentEngine, Plant plant, int row, int column, Actor actor
+    ) {
+        if (actor == null) return;
+        Rectangle cell = layout.cellBounds(row, column);
+        float shift = beachTurbineShiftX(currentEngine, plant, cell);
+        actor.setBounds(cell.x + shift, cell.y, cell.width, cell.height);
+    }
+
+    private float beachTurbineShiftX(GameEngine currentEngine, Plant plant, Rectangle cell) {
+        if (currentEngine == null || currentEngine.getZombossState() == null
+                || currentEngine.getZombossState().getWorld() != model.config.GameWorld.BIG_WAVE_BEACH) {
+            return 0f;
+        }
+        double fraction = currentEngine.getZombossState()
+                .getBeachTurbinePlantPullFraction(plant);
+        if (fraction <= 0.0) return 0f;
+        Rectangle mouthCell = layout.cellBounds(plant.getPosition().getRow(), 8);
+        float startCenter = cell.x + cell.width * 0.5f;
+        float mouthCenter = mouthCell.x + mouthCell.width * 0.36f;
+        return (float) ((mouthCenter - startCenter) * fraction);
     }
 
     private NutPlantFoodArmorActor createNutPlantFoodArmorActor(PlantType type) {
