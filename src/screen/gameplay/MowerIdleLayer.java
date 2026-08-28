@@ -61,11 +61,6 @@ public final class MowerIdleLayer extends Group {
         float scale = theme.mowerScale();
 
         boolean exists = mowerAssetExists();
-        System.out.println("[MowerIdle] row=" + row
-                + " pamPlayer=" + (pamPlayer != null)
-                + " mowerPam=" + theme.mowerPam()
-                + " assetExists=" + exists
-                + " bounds=" + bounds);
 
         if (pamPlayer != null && theme.mowerPam() != null && exists) {
             PamEnvironmentActor actor = new PamEnvironmentActor(
@@ -73,9 +68,7 @@ public final class MowerIdleLayer extends Group {
             actor.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
             addActor(actor);
             idleActors[row] = actor;
-            System.out.println("[MowerIdle] row=" + row + " spawned PAM actor, visible=" + actor.isVisible());
         } else {
-            System.out.println("[MowerIdle] row=" + row + " falling back to plain box");
             addFallbackMower(row, bounds);
         }
     }

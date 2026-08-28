@@ -7,10 +7,7 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
+import com.badlogic.gdx.scenes.scene2d.*;
 import com.badlogic.gdx.scenes.scene2d.ui.*;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.math.Rectangle;
@@ -29,7 +26,9 @@ import model.inGame.plant.PlantDefinition;
 import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
 import model.sim.MiniGameSimulation;
+import model.sim.board.Board;
 import model.sim.board.PlantInstance;
+import model.sim.board.Tile;
 import model.sim.zombie.ZombieInstance;
 import model.user.User;
 import pvz.libpvz.pam.PamPlayer;
@@ -49,12 +48,23 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final float PLANT_ANIMATION_SCALE = 1.75f;
 
     // --- Ported constants from GameplayScreen ---
+    private static final Set<PlantType> MOVING_PROJECTILE_PLANTS = Set.of(
+            PlantType.PEASHOOTER, PlantType.REPEATER, PlantType.THREEPEATER,
+            PlantType.SNOW_PEA, PlantType.ROTOBAGA, PlantType.PEA_POD,
+            PlantType.SPLIT_PEA, PlantType.CITRON, PlantType.CAULIPOWER,
+            PlantType.ELECTRIC_BLUEBERRY, PlantType.BOWLING_BULB,
+            PlantType.FIRE_PEASHOOTER, PlantType.STARFRUIT, PlantType.GOO_PEASHOOTER,
+            PlantType.MEGA_GATLING_PEA, PlantType.SEA_SHROOM, PlantType.PUFF_SHROOM,
+            PlantType.CACTUS, PlantType.FUME_SHROOM, PlantType.CABBAGE_PULT,
+            PlantType.KERNEL_PULT, PlantType.MELON_PULT, PlantType.WINTER_MELON,
+            PlantType.PEPPER_PULT, PlantType.CAT_TAIL
+    );
     private static final Set<PlantType> MINE_TYPES = Set.of(
             PlantType.POTATO_MINE, PlantType.PRIMAL_POTATO_MINE);
     private static final Set<PlantType> MINT_TYPES = Set.of(
             PlantType.ENLIGHTEN_MINT, PlantType.APPEASE_MINT, PlantType.ARMA_MINT,
             PlantType.BOMBARD_MINT, PlantType.ENFORCE_MINT, PlantType.REINFORCE_MINT,
-            PlantType.ENCHANT_MINT, PlantType.PIERCE_MINT, PlantType.CATTAIL_MINT);
+            PlantType.ENCHANT_MINT);
     private static final Set<PlantType> DEFENDER_DAMAGE_TYPES = Set.of(
             PlantType.WALL_NUT, PlantType.TALL_NUT, PlantType.ENDURIAN,
             PlantType.GARLIC, PlantType.EXPLODE_O_NUT);
@@ -129,6 +139,13 @@ public final class ScoredGameBoardScreen implements Screen {
     private MiowPointAwardLayer miowLayer;
     private boolean outcomeShown;
     Image sunNumberBack = new Image(loadTexture(HUD_ROOT + "sun.png"));
+    private static final String SUN_PAM = "768/INITIAL/EFFECTS/SUN/SUN.PAM";
+    private static final String ROLE_SUPPORT = "support";
+    private static final String ROLE_STACKED = "stacked";
+
+    private final Map<String, PlantInstance> placedPlantInstances = new LinkedHashMap<>();
+
+    private final Map<model.sim.sun.Sun, PamEnvironmentActor> sunPickupActors = new IdentityHashMap<>();
 
     public ScoredGameBoardScreen(PvzGame game, App app) {
         this.game = game;
@@ -246,10 +263,10 @@ public final class ScoredGameBoardScreen implements Screen {
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
-                false, // scored game is never a preview
+                false,
                 scoredMissionInfo(),
                 this::resumeFromPause,
-                this::restartScoredAttempt,
+                null,                              // was: this::restartScoredAttempt
                 this::saveAndExitScoredGame,
                 this::leaveScoredGame
         );
@@ -285,15 +302,7 @@ public final class ScoredGameBoardScreen implements Screen {
     }
 
     private void checkForMiowPointAward(String message) {
-        Gdx.app.log("MIOW", "MESSAGE = " + message);
-
         Integer amount = ScoredGameAward.parseAwardedAmount(message);
-
-        Gdx.app.log(
-                "MIOW",
-                "PARSED AMOUNT = " + amount
-                        + " layer=" + (miowLayer != null)
-        );
 
         if (amount != null && miowLayer != null) {
             miowLayer.award(amount);
@@ -389,9 +398,6 @@ public final class ScoredGameBoardScreen implements Screen {
         if (pauseOutcomeLayer != null) {
             pauseOutcomeLayer.setPaused(false);
         }
-    }
-    private void restartScoredAttempt() {
-        showAction("SCORED GAME CANNOT BE RESTARTED");
     }
 
     private void saveAndExitScoredGame() {
@@ -492,7 +498,6 @@ public final class ScoredGameBoardScreen implements Screen {
                                     PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot),
                                     plantIdleClip(type),
                                     PLANT_PAM_SCALE, 0f, 0f);
-                            dragGhost.setFallbackTexture(loadPlantIcon(type));
                             dragGhost.setVisible(true);
                             pickupLayer.addActor(dragGhost);
                         }
@@ -540,9 +545,8 @@ public final class ScoredGameBoardScreen implements Screen {
                         Result<String> result = scoredGameController.plant(type.name(), cell[1], cell[0]);
                         checkForMiowPointAward(result.getMessage());
                         showAction(ScoredGameAward.stripAwardMarker(result.getMessage()));
-                        if (result.getStatus()) {
-                            spawnPlantedIdleActor(type, cell[0], cell[1]);
-                        }
+// No manual spawn here — the next render() frame's syncMissingPlantActors(...)
+// reads the tile's actual support/stacked slot and spawns the correct role.
                     }
                 }
         );
@@ -603,10 +607,6 @@ public final class ScoredGameBoardScreen implements Screen {
 
 
         if (snapshot != null) {
-            syncMissingPlantActors(plants);
-            syncPlantAnimations(simulation, plants);
-            removeFinishedPlantActors(plants);
-
             if (zombieActorManager != null) {
                 zombieActorManager.sync(simulation == null
                         ? List.of() : simulation.getWorld().getZombieInstances());
@@ -617,14 +617,20 @@ public final class ScoredGameBoardScreen implements Screen {
                         ? List.of() : simulation.getWorld().getProjectiles());
             }
 
+            syncMissingPlantActors(simulation, plants);
+            syncPlantAnimations(simulation, plants);
+            removeFinishedPlantActors(simulation, plants);
+
             if (lawnMowerAnimationLayer != null) {
                 lawnMowerAnimationLayer.sync(
                         simulation == null ? null : simulation.getWorld(), false);
             }
+
             if (mowerIdleLayer != null) {
                 mowerIdleLayer.sync(simulation == null ? null : simulation.getWorld(), false);
             }
 
+            syncSunPickups(simulation);
 
             maintainPlantTestingCheats(snapshot);
 
@@ -640,6 +646,7 @@ public final class ScoredGameBoardScreen implements Screen {
         }
 
         updatePointerHighlight();
+        updateSunHoverCollection();
         stage.act(paused ? 0f : delta);
         stage.draw();
     }
@@ -677,118 +684,120 @@ public final class ScoredGameBoardScreen implements Screen {
 
     // ---------- Plant lifecycle (mirrors GameplayScreen) ----------
 
-    private void syncMissingPlantActors(List<PlantInstance> plants) {
-        if (pamPlayer == null) {
-            Gdx.app.log("SCORED_PLANTS", "pamPlayer == null");
+    private void syncMissingPlantActors(MiniGameSimulation simulation, List<PlantInstance> plants) {
+        if (pamPlayer == null || simulation == null) {
+            Gdx.app.log("SCORED_PLANTS", "pamPlayer or simulation == null");
             return;
         }
-
+        Board board = simulation.getWorld().getBoard();
 
         for (PlantInstance plant : plants) {
-            String key = plant.getTileY() + "," + plant.getTileX();
-
-
-            if (placedPlantActors.containsKey(key)) {
+            int row = plant.getTileY();
+            int column = plant.getTileX();
+            Tile tile = board.tileAt(column, row);
+            if (tile == null) {
                 continue;
             }
-
-            spawnPlantedIdleActor(
-                    plant.getEffectiveType(),
-                    plant.getTileY(),
-                    plant.getTileX()
-            );
+            if (tile.getSupportPlant() == plant) {
+                registerPlantActorIfMissing(ROLE_SUPPORT, plant, row, column);
+            } else if (tile.getStackedPlant() == plant) {
+                registerPlantActorIfMissing(ROLE_STACKED, plant, row, column);
+            }
         }
     }
 
-    private void removeFinishedPlantActors(List<PlantInstance> plants) {
-        if (placedPlantActors.isEmpty()) {
+    private void registerPlantActorIfMissing(String role, PlantInstance plant, int row, int column) {
+        String key = plantKey(role, row, column);
+        if (placedPlantInstances.get(key) == plant) {
+            return; // same plant already has its actor
+        }
+        spawnPlantedIdleActor(role, plant.getEffectiveType(), row, column);
+        placedPlantInstances.put(key, plant);
+    }
+
+    private void removeFinishedPlantActors(MiniGameSimulation simulation, List<PlantInstance> plants) {
+        if (simulation == null || placedPlantActors.isEmpty()) {
             return;
         }
-        Set<String> live = new HashSet<>();
-        for (PlantInstance plant : plants) {
-            live.add(plant.getTileY() + "," + plant.getTileX());
-        }
+        Board board = simulation.getWorld().getBoard();
+
         for (String key : new ArrayList<>(placedPlantActors.keySet())) {
-            if (live.contains(key)) {
+            String[] parsed = parsePlantKey(key);
+            if (parsed == null) {
                 continue;
             }
-            String[] coords = key.split(",");
-            int row = Integer.parseInt(coords[0]);
-            int column = Integer.parseInt(coords[1]);
+            String role = parsed[0];
+            int row = Integer.parseInt(parsed[1]);
+            int column = Integer.parseInt(parsed[2]);
+
+            Tile tile = board.tileAt(column, row);
+            PlantInstance current = tile == null ? null
+                    : (ROLE_SUPPORT.equals(role) ? tile.getSupportPlant() : tile.getStackedPlant());
+            PlantInstance tracked = placedPlantInstances.get(key);
+
+            if (current != null && current == tracked) {
+                continue; // still the same live plant in this slot
+            }
 
             PlantType vanishedType = placedPlantTypes.get(key);
             boolean alreadyHandled = spawnedEffectForAttackAt.containsKey(key);
             if (!alreadyHandled && vanishedType != null
+                    && !MOVING_PROJECTILE_PLANTS.contains(vanishedType)
                     && PlantAttackEffectCatalog.forType(vanishedType) != null) {
                 spawnAttackEffect(vanishedType, row, column);
             }
-            removePlantedActor(row, column);
+            removePlantedActor(role, row, column);
         }
     }
 
-    private void spawnPlantedIdleActor(PlantType type, int row, int column) {
+    private void spawnPlantedIdleActor(String role, PlantType type, int row, int column) {
         if (pamPlayer == null) {
             Gdx.app.log("SCORED_PLANTS", "Cannot spawn " + type + ": pamPlayer null");
             return;
         }
 
-        String pamPath =
-                PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
+        removePlantedActor(role, row, column);
 
-        Gdx.app.log(
-                "SCORED_PLANTS",
-                "SPAWN " + type
-                        + " pam=" + pamPath
-                        + " root=" + pamRoot
-        );
-
-        removePlantedActor(row, column);
-
+        String pamPath = PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
         Rectangle cell = layout.cellBounds(row, column);
-
-        String initialClip = MINE_TYPES.contains(type)
-                ? "plant"
-                : MINT_TYPES.contains(type)
-                  ? "intro"
+        String initialClip = MINE_TYPES.contains(type) ? "plant"
+                : MINT_TYPES.contains(type) ? "intro"
                   : "idle";
 
         PamEnvironmentActor idle = new PamEnvironmentActor(
-                pamPlayer,
-                pamPath,
-                initialClip,
-                PLANT_PAM_SCALE,
-                0f,
-                0f
-        );
-        idle.setFallbackTexture(loadPlantIcon(type));
-
+                pamPlayer, pamPath, initialClip, PLANT_PAM_SCALE, 0f, 0f);
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
-
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
         }
-
         float[] idleBounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
-
-        idle.setBounds(
-                idleBounds[0],
-                idleBounds[1],
-                idleBounds[2],
-                idleBounds[3]
-        );
-
+        idle.setBounds(idleBounds[0], idleBounds[1], idleBounds[2], idleBounds[3]);
         entityLayer.addActor(idle);
 
-        String key = row + "," + column;
+        // A stacked plant (real plant on a Lily Pad, or Pumpkin on a land plant)
+        // always renders above whatever occupies the support slot on this tile.
+        if (ROLE_STACKED.equals(role)) {
+            PamEnvironmentActor supportActor = placedPlantActors.get(plantKey(ROLE_SUPPORT, row, column));
+            if (supportActor != null) {
+                idle.setZIndex(Math.min(entityLayer.getChildren().size - 1, supportActor.getZIndex() + 1));
+            }
+        } else {
+            PamEnvironmentActor stackedActor = placedPlantActors.get(plantKey(ROLE_STACKED, row, column));
+            if (stackedActor != null) {
+                idle.setZIndex(Math.max(0, stackedActor.getZIndex() - 1));
+            }
+        }
 
+        String key = plantKey(role, row, column);
         placedPlantActors.put(key, idle);
         placedPlantTypes.put(key, type);
     }
 
-    private void removePlantedActor(int row, int column) {
-        String key = row + "," + column;
+    private void removePlantedActor(String role, int row, int column) {
+        String key = plantKey(role, row, column);
         PamEnvironmentActor existing = placedPlantActors.remove(key);
         placedPlantTypes.remove(key);
+        placedPlantInstances.remove(key);
         spawnedEffectForAttackAt.remove(key);
         cactusMeleeActive.remove(key);
         cactusUpPoseRemaining.remove(key);
@@ -799,21 +808,45 @@ public final class ScoredGameBoardScreen implements Screen {
         }
     }
 
+    private String plantKey(String role, int row, int column) {
+        return role + ":" + row + "," + column;
+    }
+
+    /** {role, row, column} as strings, or null if malformed. */
+    private String[] parsePlantKey(String key) {
+        int colon = key.indexOf(':');
+        if (colon < 0) return null;
+        String role = key.substring(0, colon);
+        String[] coords = key.substring(colon + 1).split(",");
+        if (coords.length != 2) return null;
+        return new String[]{role, coords[0], coords[1]};
+    }
+
     // ---------- Plant animation sync (ported from GameplayScreen) ----------
 
     private void syncPlantAnimations(MiniGameSimulation simulation, List<PlantInstance> plants) {
         if (simulation == null) {
             return;
         }
-        for (Map.Entry<String, PamEnvironmentActor> entry : placedPlantActors.entrySet()) {
+        Board board = simulation.getWorld().getBoard();
+
+        for (Map.Entry<String, PamEnvironmentActor> entry : new ArrayList<>(placedPlantActors.entrySet())) {
             String key = entry.getKey();
-            String[] coords = key.split(",");
-            int row = Integer.parseInt(coords[0]);
-            int column = Integer.parseInt(coords[1]);
-            PlantInstance plant = findPlantAt(plants, row, column);
-            if (plant == null) {
+            String[] parsed = parsePlantKey(key);
+            if (parsed == null) {
                 continue;
             }
+            String role = parsed[0];
+            int row = Integer.parseInt(parsed[1]);
+            int column = Integer.parseInt(parsed[2]);
+
+            Tile tile = board.tileAt(column, row);
+            PlantInstance plant = tile == null ? null
+                    : (ROLE_SUPPORT.equals(role) ? tile.getSupportPlant() : tile.getStackedPlant());
+            if (plant == null) {
+                continue; // removeFinishedPlantActors cleans this up next
+            }
+
             PamEnvironmentActor actor = entry.getValue();
             PlantType type = plant.getEffectiveType();
 
@@ -843,6 +876,8 @@ public final class ScoredGameBoardScreen implements Screen {
                 updateCitronAnimation(actor, plant);
             } else if (type == PlantType.SPLIT_PEA) {
                 updateSplitPeaAnimation(simulation, actor, plant);
+            } else if (type == PlantType.BONK_CHOY) {
+                updateBonkChoyAnimation(actor, plant);
             } else if (type == PlantType.KERNEL_PULT) {
                 updateKernelPultAnimation(actor, plant);
             } else if (MINT_TYPES.contains(type)) {
@@ -868,9 +903,24 @@ public final class ScoredGameBoardScreen implements Screen {
                     && lastAttackAt > Double.NEGATIVE_INFINITY
                     && (alreadySpawnedFor == null || alreadySpawnedFor < lastAttackAt)) {
                 spawnedEffectForAttackAt.put(key, lastAttackAt);
-                spawnAttackEffect(type, row, column);
+                if (!MOVING_PROJECTILE_PLANTS.contains(type)) {
+                    spawnAttackEffect(type, row, column);
+                }
             }
         }
+    }
+
+    private void updateBonkChoyAnimation(PamEnvironmentActor actor, PlantInstance plant) {
+        // Scored Game's combat model has no BONK_CHOY_ATTACK_VARIANT resource
+        // (that's set by Adventure's real attack behavior) — always cycles from
+        // variant 1, same graceful-degradation pattern as Kernel Pult/Bowling Bulb.
+        if (!plant.isAttackingWithin(0.28)) {
+            actor.resumeIdleCycle();
+            actor.setTimeScale(1f);
+            return;
+        }
+        actor.setClip("attack");
+        actor.setTimeScale(1.15f);
     }
 
     private void updateMintAnimation(PamEnvironmentActor actor, PlantInstance plant, PlantType type) {
@@ -1153,6 +1203,118 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private Texture whiteish() {
         return loadTexture("ui/collection/selected.png");
+    }
+
+    private void syncSunPickups(MiniGameSimulation simulation) {
+        if (simulation == null || pamPlayer == null) {
+            removeAllSunActors();
+            return;
+        }
+
+        List<model.sim.sun.Sun> liveSuns = simulation.getWorld().getSuns();
+
+        var iterator = sunPickupActors.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            if (!liveSuns.contains(entry.getKey())) {
+                entry.getValue().remove();
+                iterator.remove();
+            }
+        }
+
+        for (model.sim.sun.Sun sun : liveSuns) {
+            PamEnvironmentActor actor = sunPickupActors.get(sun);
+            if (actor == null) {
+                actor = createSunActor(sun);
+                sunPickupActors.put(sun, actor);
+                pickupLayer.addActor(actor);
+            }
+            actor.setClip(sunClip(sun.getType()));
+            positionSunActor(actor, sun);
+        }
+    }
+
+    private PamEnvironmentActor createSunActor(model.sim.sun.Sun sun) {
+        PamEnvironmentActor actor = new PamEnvironmentActor(
+                pamPlayer, SUN_PAM, sunClip(sun.getType()), 0.34f, 0f, 0f);
+        actor.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float localX, float localY) {
+                if (sun.isFalling()) {
+                    return;
+                }
+                collectSunImmediately(actor, sun);
+            }
+        });
+        return actor;
+    }
+
+    private void positionSunActor(PamEnvironmentActor actor, model.sim.sun.Sun sun) {
+        Rectangle cell = layout.cellBounds(sun.getTileY(), sun.getTileX());
+        float x = cell.x;
+        float y = cell.y;
+
+        if (sun.isFalling()) {
+            float progress = (float) sun.getFallProgress();
+            float startY = VIRTUAL_HEIGHT + cell.height * 0.15f;
+            y = startY + (cell.y - startY) * progress;
+            x += (float) Math.sin(progress * Math.PI * 3.0) * cell.width * 0.045f;
+        }
+
+        actor.setBounds(x, y, cell.width, cell.height);
+    }
+
+    private String sunClip(model.sim.sun.SunType type) {
+        if (type == model.sim.sun.SunType.SPECIAL) {
+            return "blue";
+        }
+        if (type == model.sim.sun.SunType.RADIOACTIVE) {
+            return "transition_red";
+        }
+        return "animation";
+    }
+
+    private void collectSunImmediately(PamEnvironmentActor actor, model.sim.sun.Sun sun) {
+        Result<String> result = scoredGameController.collectSun(sun.getTileX(), sun.getTileY());
+        if (!result.getStatus()) {
+            return;
+        }
+        actor.remove();
+        sunPickupActors.remove(sun);
+        checkForMiowPointAward(result.getMessage());
+        showAction(result.getMessage());
+    }
+
+    private void removeAllSunActors() {
+        for (PamEnvironmentActor actor : sunPickupActors.values()) {
+            actor.remove();
+        }
+        sunPickupActors.clear();
+    }
+
+    private void updateSunHoverCollection() {
+        if (paused || pickupLayer == null) {
+            return;
+        }
+        Vector2 pointer = stage.getViewport().unproject(
+                new Vector2(Gdx.input.getX(), Gdx.input.getY()));
+
+        for (var entry : new ArrayList<>(sunPickupActors.entrySet())) {
+            PamEnvironmentActor actor = entry.getValue();
+            if (actor.getStage() == null || entry.getKey().isFalling()) {
+                continue;
+            }
+            float hitWidth = actor.getWidth() * 0.62f;
+            float hitHeight = actor.getHeight() * 0.62f;
+            float hitX = actor.getX() + (actor.getWidth() - hitWidth) * 0.5f;
+            float hitY = actor.getY() + (actor.getHeight() - hitHeight) * 0.5f;
+            if (pointer.x < hitX || pointer.x > hitX + hitWidth
+                    || pointer.y < hitY || pointer.y > hitY + hitHeight) {
+                continue;
+            }
+            collectSunImmediately(actor, entry.getKey());
+            return;
+        }
     }
 
     private static float[] scaledBounds(Rectangle cell, float scale) {
