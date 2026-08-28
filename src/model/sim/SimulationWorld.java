@@ -1,5 +1,6 @@
 package model.sim;
 
+import com.badlogic.gdx.Gdx;
 import model.sim.projectile.ScoredProjectile;
 import model.sim.sun.Sun;
 import model.sim.sun.SunProducer;
@@ -59,7 +60,7 @@ public class SimulationWorld implements MowerState {
     private int producedSunTotal;
     private int plantLossCount;
     private final List<ScoredProjectile> projectiles = new ArrayList<>();
-
+    private static final double INSTANT_PRODUCER_LIFESPAN_SECONDS = 1.2;
 
     public SimulationWorld() {
         this(DEFAULT_ROWS, DEFAULT_COLUMNS);
@@ -260,17 +261,22 @@ public class SimulationWorld implements MowerState {
     public void addPlant(Damageable plant) {
         plants.add(plant);
         if (plant instanceof PlantInstance instance
-                && instance.getSpec().getSunProductionAmount() > 0
-                && instance.getSpec().getProductionIntervalTicks() > 0) {
-            producers.add(new SunProducer(
-                    instance.getType().name(),
-                    instance.getTileX(),
-                    instance.getTileY(),
-                    instance.getSpec().getProductionIntervalTicks(),
-                    instance.getSpec().getSunProductionAmount()));
+                && instance.getSpec().getSunProductionAmount() > 0) {
+            if (instance.getSpec().isInstantProduction()) {
+                addSun(instance.getSpec().getSunProductionAmount());
+                recordProducedSun(instance.getSpec().getSunProductionAmount());
+                instance.markAttacked();
+                instance.scheduleExpireAt(instance.getAgeSeconds() + INSTANT_PRODUCER_LIFESPAN_SECONDS);
+            } else if (instance.getSpec().getProductionIntervalTicks() > 0) {
+                producers.add(new SunProducer(
+                        instance.getType().name(),
+                        instance.getTileX(),
+                        instance.getTileY(),
+                        instance.getSpec().getProductionIntervalTicks(),
+                        instance.getSpec().getSunProductionAmount()));
+            }
         }
     }
-
     public void removeProducerAt(int x, int y) {
         producers.removeIf(producer ->
                 producer.getTileX() == x && producer.getTileY() == y);

@@ -126,10 +126,12 @@ public final class ScoredGameSession {
             result.appendToMessage("the scored game has already started or finished");
             return result;
         }
+        simulation.register(this::advancePlantAges);
         simulation.register(this::spawnAndAttack);
         simulation.register(new ZombieSpecialSystem());
         simulation.register(new ZombieCombatSystem());
         simulation.register(this::advanceProjectiles);
+        simulation.register(this::expireInstantProducers);
         simulation.register(this::scoreAndEvaluate);
         state = State.RUNNING;
         result.setStatus(true);
@@ -137,6 +139,48 @@ public final class ScoredGameSession {
         result.appendToMessage("started daily scored game for " + date
                 + "; selected plants: " + selection.getChosen());
         return result;
+    }
+
+    private void advancePlantAges(TickContext context) {
+        double deltaSeconds = 1.0 / TickContext.TICKS_PER_SECOND;
+        for (var damageable : context.getWorld().getPlants()) {
+            if (damageable instanceof PlantInstance plant) {
+                plant.advanceAge(deltaSeconds);
+            }
+        }
+    }
+
+
+    /**
+     * Forces expiry on one-shot producers (e.g. Gold Bloom) once their scheduled
+     * lifespan elapses, then removes them from the board the same way
+     * ZombieCombatSystem.destroyPlant does. Idempotent: only touches a tile slot
+     * if it still holds the exact (now-dead) instance, so it never disturbs a
+     * slot ZombieCombatSystem or the player has already cleared or replanted —
+     * e.g. if a zombie kills this same plant first, it's already gone from
+     * world.getPlants() by the time this runs and is silently skipped.
+     */
+    private void expireInstantProducers(TickContext context) {
+        for (var damageable : new ArrayList<>(context.getWorld().getPlants())) {
+            if (!(damageable instanceof PlantInstance plant)) continue;
+            if (plant.isDead() || !plant.hasScheduledExpiry()) continue;
+            if (plant.getAgeSeconds() < plant.getExpireAtAge()) continue;
+
+            plant.forceExpire();
+
+            var tile = context.getWorld().getBoard().tileAt(plant.getTileX(), plant.getTileY());
+            if (tile != null) {
+                if (tile.getStackedPlant() == plant) {
+                    tile.setStackedPlant(null);
+                } else if (tile.getSupportPlant() == plant) {
+                    tile.setSupportPlant(null);
+                }
+            }
+            context.getWorld().getPlants().remove(plant);
+            context.getWorld().removeProducerAt(plant.getTileX(), plant.getTileY());
+            // Deliberately no recordPlantLost() — that metric tracks plants lost
+            // to zombies, not a one-shot producer completing its job.
+        }
     }
 
     public Result<List<String>> advance(int ticks) {
@@ -236,7 +280,6 @@ public final class ScoredGameSession {
         for (var damageable : context.getWorld().getPlants()) {
             if (damageable instanceof PlantInstance plant && !plant.isDead() && plant.isActive()) {
                 livePlants.add(plant);
-                plant.advanceAge(1.0 / TickContext.TICKS_PER_SECOND); // NEW
             }
         }
         List<ZombieInstance> zombieInstances = context.getWorld().getZombieInstances();

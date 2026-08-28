@@ -24,7 +24,6 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
     public DefaultPlantSpecSource(PlantRepository plantRepository) {
         this.plantRepository = plantRepository;
     }
-
     @Override
     public PlantSpec specOf(PlantType type) {
         PlantDefinition definition = plantRepository.findByType(type);
@@ -42,10 +41,26 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
             case GOLD_BLOOM -> 375;
             default -> 0;
         };
+
+        boolean instant = type == PlantType.GOLD_BLOOM;
+        int intervalTicks = instant || sunProduction <= 0
+                ? 0
+                : Math.max(1, (int) Math.round(
+                definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
+
+        // Gold Bloom's plant data has no real combat HP (it isn't meant to be
+        // attacked in the normal sense) but PlantInstance.isDead() is hp <= 0 —
+        // without a nominal floor, an instant producer is dead on construction
+        // and never gets a render actor, even though it still grants sun.
+        int hp = definition.getHp();
+        if (instant && hp <= 0) {
+            hp = 1;
+        }
+
         return PlantSpec.builder(type)
                 .sunCost(definition.getCost())
                 .rechargeTicks(definition.getRechargeTime() * TickContext.TICKS_PER_SECOND)
-                .hp(definition.getHp())
+                .hp(hp)
                 .waterCapable(definition.hasTag(PlantTag.WATER))
                 .providesSupport(lilyPad)
                 .stacksOnSupport(!lilyPad)
@@ -54,9 +69,8 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
                         && !definition.getPlantFoodEffect().isBlank()
                         && !definition.getPlantFoodEffect().equalsIgnoreCase("none"))
                 .sunProductionAmount(sunProduction)
-                .productionIntervalTicks(sunProduction <= 0 ? 0 : Math.max(1,
-                        (int) Math.round(definition.getActionInterval()
-                                * TickContext.TICKS_PER_SECOND)))
+                .productionIntervalTicks(intervalTicks)
+                .instantProduction(instant)
                 .build();
     }
 }

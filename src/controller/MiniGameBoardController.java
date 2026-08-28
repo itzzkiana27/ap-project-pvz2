@@ -1,5 +1,6 @@
 package controller;
 
+import com.badlogic.gdx.Gdx;
 import model.Result;
 import model.enums.PlantType;
 import model.enums.TerrainType;
@@ -87,6 +88,7 @@ public class MiniGameBoardController {
         // All validation passed: only now is sun deducted and the plant placed.
         world.addSun(-spec.getSunCost());
         PlantInstance plant = new PlantInstance(spec, x, y);
+        Gdx.app.log("GOLDBLOOM", "hp after construct=" + plant.getHp() + " isDead=" + plant.isDead());
         place(tile, plant, placement);
         world.addPlant(plant);
         world.startCooldown(type, spec.getRechargeTicks());

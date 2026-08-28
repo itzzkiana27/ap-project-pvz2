@@ -46,6 +46,10 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final float VIRTUAL_HEIGHT = 720f;
     private static final float PLANT_PAM_SCALE = 0.62f;
     private static final float PLANT_ANIMATION_SCALE = 1.75f;
+    private static final double GOLD_BLOOM_LIFESPAN_SECONDS = 1.2;
+
+    private final Map<String, Double> goldBloomLastAttack =
+            new HashMap<>();
 
     // --- Ported constants from GameplayScreen ---
     private static final Set<PlantType> MOVING_PROJECTILE_PLANTS = Set.of(
@@ -144,6 +148,7 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final String ROLE_STACKED = "stacked";
 
     private final Map<String, PlantInstance> placedPlantInstances = new LinkedHashMap<>();
+    private final Map<String, Double> goldBloomLastAttackSeen = new HashMap<>();
 
     private final Map<model.sim.sun.Sun, PamEnvironmentActor> sunPickupActors = new IdentityHashMap<>();
 
@@ -498,6 +503,7 @@ public final class ScoredGameBoardScreen implements Screen {
                                     PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot),
                                     plantIdleClip(type),
                                     PLANT_PAM_SCALE, 0f, 0f);
+                            dragGhost.setFallbackTexture(loadPlantIcon(type));
                             dragGhost.setVisible(true);
                             pickupLayer.addActor(dragGhost);
                         }
@@ -766,6 +772,7 @@ public final class ScoredGameBoardScreen implements Screen {
 
         PamEnvironmentActor idle = new PamEnvironmentActor(
                 pamPlayer, pamPath, initialClip, PLANT_PAM_SCALE, 0f, 0f);
+        idle.setFallbackTexture(loadPlantIcon(type));
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
@@ -883,7 +890,7 @@ public final class ScoredGameBoardScreen implements Screen {
             } else if (MINT_TYPES.contains(type)) {
                 updateMintAnimation(actor, plant, type);
             } else if (type == PlantType.GOLD_BLOOM) {
-                updateGoldBloomAnimation(actor, plant);
+                updateGoldBloomAnimation(actor, plant, key);
             } else {
                 String attackClip = PlantAnimationCatalog.attackClipName(type);
                 double window = Math.max(
@@ -933,12 +940,40 @@ public final class ScoredGameBoardScreen implements Screen {
         actor.setClip(PlantAnimationCatalog.clipName(type, state));
     }
 
-    private void updateGoldBloomAnimation(PamEnvironmentActor actor, PlantInstance plant) {
-        if (plant.getAgeSeconds() < GOLD_BLOOM_IDLE_SECONDS) {
+    private void updateGoldBloomAnimation(
+            PamEnvironmentActor actor,
+            PlantInstance plant,
+            String key) {
+
+        String attackClip = PlantAnimationCatalog.attackClipName(PlantType.GOLD_BLOOM);
+
+        if (attackClip == null || attackClip.isEmpty()) {
             actor.resumeIdleCycle();
             return;
         }
-        actor.setClip(PlantAnimationCatalog.attackClipName(PlantType.GOLD_BLOOM));
+
+        double lastAttackAt = plant.getState("LAST_ATTACK_AT", Double.class, Double.NEGATIVE_INFINITY);
+        Double previousAttackAt = goldBloomLastAttackSeen.get(key);
+
+        if (lastAttackAt != Double.NEGATIVE_INFINITY
+                && (previousAttackAt == null || Double.compare(previousAttackAt, lastAttackAt) != 0)) {
+            goldBloomLastAttackSeen.put(key, lastAttackAt);
+            actor.restartClip(attackClip);
+            actor.setTimeScale(1f);
+            return;
+        }
+
+        // Hold the attack pose for the plant's entire (short) lifespan — it
+        // expires and is swept off the board shortly after, so there's no
+        // idle phase to show; falling back to idle here is what caused the
+        // "attack finishes, then idle animation kicks in" flicker.
+        if (plant.isAttackingWithin(GOLD_BLOOM_LIFESPAN_SECONDS)) {
+            actor.setClip(attackClip);
+            actor.setTimeScale(1f);
+            return;
+        }
+
+        actor.resumeIdleCycle();
     }
 
     private void updateBowlingBulbAnimation(PamEnvironmentActor actor, PlantInstance plant, String key) {

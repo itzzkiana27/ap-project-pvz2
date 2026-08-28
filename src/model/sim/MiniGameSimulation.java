@@ -32,19 +32,7 @@ public class MiniGameSimulation {
         this.world = world;
         this.sunCollector = new SunCollector(world);
 
-        // Fixed pipeline order. Later systems (zombies, projectiles, waves, …)
-        // are added to this same list so they share this clock.
         systems.add(new CooldownSystem());
-        systems.add(context -> {
-            // Adventure advances every live plant on the canonical ten-tick
-            // clock. Keeping this here prevents individual mini-games from
-            // inventing their own animation/attack age (or forgetting it).
-            for (Object value : new ArrayList<>(context.getWorld().getPlants())) {
-                if (value instanceof PlantInstance plant && !plant.isDead()) {
-                    plant.advanceAge(1.0 / TickContext.TICKS_PER_SECOND);
-                }
-            }
-        });
         systems.add(new SunProducer.System());
         systems.add(new FallingSunSystem(skySunEnabled));
     }

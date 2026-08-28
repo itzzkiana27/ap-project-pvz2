@@ -33,6 +33,26 @@ public class PlantInstance implements PlantRenderable {
     private double lastAttackAt = Double.NEGATIVE_INFINITY;
     private double lastDamagedAt = Double.NEGATIVE_INFINITY;
     private final Map<String, Object> state = new HashMap<>();
+    // in PlantInstance
+    private double expireAtAge = Double.NaN;
+
+    /** Schedules this plant to be forced dead once ageSeconds reaches this value. */
+    public void scheduleExpireAt(double ageSeconds) {
+        this.expireAtAge = ageSeconds;
+    }
+
+    public boolean hasScheduledExpiry() {
+        return !Double.isNaN(expireAtAge);
+    }
+
+    public double getExpireAtAge() {
+        return expireAtAge;
+    }
+
+    /** Forces this plant to be treated as dead, e.g. after a one-shot effect completes. */
+    public void forceExpire() {
+        hp = 0;
+    }
 
     // ... existing constructor/getters unchanged ...
 
