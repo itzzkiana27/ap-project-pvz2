@@ -140,7 +140,6 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private BattlefieldPauseOutcomeLayer pauseOutcomeLayer;
     private BattlefieldMissionStartLayer missionStartLayer;
     private BattlefieldAnnouncementLayer announcementLayer;
-    private BattlefieldRewardNotificationLayer rewardNotificationLayer;
     private LawnMowerAnimationLayer lawnMowerAnimationLayer;
     private ZombossBattleLayer zombossBattleLayer;
 
@@ -547,18 +546,6 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         stage.addActor(hudLayer);
 
         stage.addActor(specialLevelLayer.hudLayer());
-
-        // Phase-2 requires visible feedback when zombie deaths award coins,
-        // diamonds or greenhouse pots. The reward service remains authoritative;
-        // this layer only animates the already-applied reward messages.
-        rewardNotificationLayer = new BattlefieldRewardNotificationLayer(
-                whiteTexture,
-                loadTexture(MAIN_MENU_ROOT + "coin.png"),
-                loadTexture(MAIN_MENU_ROOT + "gem.png"),
-                loadTexture("ui/shop/pot_real.png"),
-                skin
-        );
-        stage.addActor(rewardNotificationLayer.root());
 
         BattlefieldMissionObjectives.MissionInfo missionInfo =
                 BattlefieldMissionObjectives.forSession(
@@ -1323,13 +1310,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         tickAccumulator -= ticks / (float) GameEngine.TICKS_PER_SECOND;
 
         Result<List<String>> advanced = gameplayController.advanceTime(ticks);
-        if (advanced.getStatus()) {
-            if (announcementLayer != null) {
-                announcementLayer.consumeEvents(advanced.getData(), liveEngine.getCurrentWave());
-            }
-            if (rewardNotificationLayer != null) {
-                rewardNotificationLayer.consumeEvents(advanced.getData());
-            }
+        if (announcementLayer != null && advanced.getStatus()) {
+            announcementLayer.consumeEvents(advanced.getData(), liveEngine.getCurrentWave());
         }
 
         // GameplayController performs rewards/conclusion and may clear Store's
