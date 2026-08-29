@@ -21,6 +21,11 @@ import service.GameConclusionService;
 import service.RewardService;
 import util.SeededRandomSource;
 import model.sim.board.PlantSpecSource;
+import network.client.AccountClient;
+import network.client.ClientConfig;
+import network.client.GameClient;
+import network.client.MatchmakingClient;
+import network.client.NetworkMatchClient;
 import service.GreenhouseBoostService;
 import service.LeaderboardService;
 import service.NewsService;
@@ -28,6 +33,7 @@ import service.SecurityQuestionCatalog;
 import service.ScoredGameService;
 import service.Sha256PasswordService;
 import service.UserService;
+import service.online.OnlineAccountService;
 import model.inGame.plant.PlantRegistry;
 import java.time.Clock;
 
@@ -64,13 +70,26 @@ public class App {
     private final LeaderboardService leaderboardService;
     private final ScoredGameService scoredGameService;
     private final ScoredGameController scoredGameController;
+    private final GameClient networkClient;
+    private final AccountClient accountClient;
+    private final OnlineAccountService onlineAccountService;
+    private final MatchmakingClient matchmakingClient;
+    private final NetworkMatchClient networkMatchClient;
 
     public App() {
-        this(new JsonUserRepository(), Clock.systemDefaultZone());
+        this(
+                new JsonUserRepository(),
+                Clock.systemDefaultZone(),
+                new GameClient(ClientConfig.defaults())
+        );
+    }
+
+    public App(UserRepository userRepository, Clock clock) {
+        this(userRepository, clock, new GameClient(ClientConfig.defaults()));
     }
 
     @SuppressWarnings("PMD.ExcessiveMethodLength")
-    public App(UserRepository userRepository, Clock clock) {
+    public App(UserRepository userRepository, Clock clock, GameClient networkClient) {
         plantRepository = PlantRegistry.getDefault();
         zombieRepository = ZombieRegistry.getDefault();
 
@@ -93,8 +112,14 @@ public class App {
         passwordService = new Sha256PasswordService();
         questionCatalog = SecurityQuestionCatalog.fromFile(SecurityQuestionCatalog.DEFAULT_PATH);
         registerController =
-                new RegisterMenuController(userService, passwordService, questionCatalog);
-        loginController = new LoginMenuController(userService, passwordService);
+                new RegisterMenuController(
+                        userService,
+                        passwordService,
+                        questionCatalog,
+                        onlineAccountService
+                );
+        loginController = new LoginMenuController(
+                userService, passwordService, onlineAccountService);
         leaderboardService = new LeaderboardService(userService);
         scoredGameService = new ScoredGameService(userService, clock);
         scoredGameController = new ScoredGameController(scoredGameService);
@@ -140,13 +165,22 @@ public class App {
     public Result<Integer> start() {
         Result<Integer> loaded = userService.loadUsers();
 
-        if (Store.getLoggedInUser() != null) {
-            Store.setCurrentMenu(MenuName.MAIN);
-        }
+        // Local data is a temporary gameplay cache; authentication belongs to the server.
+        Store.setLoggedInUser(null);
+        Store.setCurrentMenu(MenuName.REGISTER);
+        networkClient.connectAsync().exceptionally(failure -> {
+            System.out.println("network server unavailable: " + failure.getMessage());
+            return null;
+        });
 
         Runtime.getRuntime().addShutdownHook(new Thread(userService::shutdown));
 
         return loaded;
+    }
+
+    public Result<String> shutdown() {
+        networkClient.close();
+        return userService.shutdown();
     }
 
     public UserService getUserService() {
@@ -227,6 +261,22 @@ public class App {
 
     public ScoredGameController getScoredGameController() {
         return scoredGameController;
+    }
+
+    public GameClient getNetworkClient() {
+        return networkClient;
+    }
+
+    public AccountClient getAccountClient() {
+        return accountClient;
+    }
+
+    public MatchmakingClient getMatchmakingClient() {
+        return matchmakingClient;
+    }
+
+    public NetworkMatchClient getNetworkMatchClient() {
+        return networkMatchClient;
     }
 
 }

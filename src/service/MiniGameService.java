@@ -71,6 +71,20 @@ public final class MiniGameService {
     }
 
     public Result<MiniGameSession> select(User user, String token, int level) {
+        return selectInternal(user, token, level, true);
+    }
+
+    /** Prepares a server-authorized I, Zombie match without changing unlock progress. */
+    public Result<MiniGameSession> selectNetworkIZombie(User user, int level) {
+        return selectInternal(user, MiniGameId.I_ZOMBIE.getToken(), level, false);
+    }
+
+    private Result<MiniGameSession> selectInternal(
+            User user,
+            String token,
+            int level,
+            boolean requireUnlocked
+    ) {
         Result<MiniGameSession> result = new Result<>();
         if (user == null) {
             result.appendToMessage("no user is logged in");
@@ -96,7 +110,7 @@ public final class MiniGameService {
         }
         ensureDefaults(user);
         MiniGameProgress progress = progressFor(user, definition.getId());
-        if (!progress.isLevelUnlocked(level)) {
+        if (requireUnlocked && !progress.isLevelUnlocked(level)) {
             result.appendToMessage("that minigame level is locked");
             return result;
         }
@@ -302,6 +316,10 @@ public final class MiniGameService {
     private void ensureDefaults(User user) {
         user.applyDefaults();
         boolean changed = progressFor(user, MiniGameId.VASE_BREAKER).unlockMiniGame();
+        // I, Zombie level 1 is a permanently available solo mode. Keep the
+        // later levels progression-gated, but repair old saves that still
+        // have the first I, Zombie level marked as locked.
+        changed |= progressFor(user, MiniGameId.I_ZOMBIE).unlockMiniGame();
         for (MiniGameDefinition definition : catalog.getDefinitions()) {
             MiniGameProgress progress = progressFor(user, definition.getId());
             MiniGameId unlocked = definition.getUnlocksAfterCompletion();

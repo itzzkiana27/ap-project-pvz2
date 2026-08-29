@@ -67,17 +67,23 @@ public final class LoginScreen implements Screen {
         loginButton.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = loginController.login(
+                loginButton.setDisabled(true);
+                loginButton.setText("Connecting...");
+                loginController.loginAsync(
                         usernameField.getText(),
                         passwordField.getText(),
                         stayLoggedInBox.isChecked()
-                );
-
-                if (result.getStatus()) {
-                    game.goToScreenForCurrentMenu(); // login() خودش Store.setCurrentMenu(MAIN) رو زده
-                } else {
-                    toast.showError(result.getMessage());
-                }
+                ).whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
+                    loginButton.setDisabled(false);
+                    loginButton.setText("Login");
+                    if (failure != null) {
+                        toast.showError("Could not contact the account server.");
+                    } else if (result.getStatus()) {
+                        game.goToScreenForCurrentMenu();
+                    } else {
+                        toast.showError(result.getMessage());
+                    }
+                }));
             }
         });
         root.add(loginButton).colspan(2).padTop(20).row();

@@ -61,6 +61,7 @@ public final class TravelLogScreen implements Screen {
             new Color(.92f, .96f, 1f, 1f);
 
     private final PvzGame game;
+    private final App app;
     private final MenuController menuController;
     private final TravelMenuController travelController;
 
@@ -73,6 +74,7 @@ public final class TravelLogScreen implements Screen {
 
     public TravelLogScreen(PvzGame game, App app) {
         this.game = game;
+        this.app = app;
         this.menuController = app.getMenuController();
         this.travelController = app.getTravelController();
     }

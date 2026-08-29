@@ -76,6 +76,10 @@ public class MiniGameController {
         return service.select(user, name, level);
     }
 
+    public Result<MiniGameSession> selectNetworkIZombie(User user, int level) {
+        return service.selectNetworkIZombie(user, level);
+    }
+
     public Result<MiniGameSession> start(User user) {
         return service.start(user);
     }

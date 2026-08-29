@@ -1,0 +1,27 @@
+package network.protocol;
+
+/** Stable machine-readable errors returned inside failed protocol envelopes. */
+public enum ProtocolErrorCode {
+    MALFORMED_JSON,
+    INVALID_MESSAGE,
+    UNSUPPORTED_VERSION,
+    UNSUPPORTED_ACTION,
+    VALIDATION_ERROR,
+    USERNAME_TAKEN,
+    INVALID_CREDENTIALS,
+    NOT_AUTHENTICATED,
+    ACCOUNT_NOT_FOUND,
+    USER_OFFLINE,
+    USER_BUSY,
+    INVITE_NOT_FOUND,
+    NOT_INVITE_RECIPIENT,
+    NOT_INVITE_SENDER,
+    NOT_IN_RANDOM_QUEUE,
+    MATCH_NOT_FOUND,
+    NOT_MATCH_PLAYER,
+    WRONG_MATCH_ROLE,
+    MATCH_NOT_READY,
+    MATCH_FINISHED,
+    SERVER_STORAGE_ERROR,
+    INTERNAL_ERROR
+}

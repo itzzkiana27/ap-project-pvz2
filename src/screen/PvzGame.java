@@ -1,6 +1,7 @@
 package screen;
 
 import com.badlogic.gdx.Game;
+import com.badlogic.gdx.Gdx;
 import controller.App;
 import model.Store;
 import model.enums.MenuName;
@@ -8,16 +9,23 @@ import model.enums.MenuName;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import model.miniGame.MiniGameSession;
+import model.user.User;
 import model.utility.TravelLogPage;
+import network.client.NetworkEventListener;
+import network.protocol.ProtocolAction;
+import network.protocol.matchmaking.MatchAssignment;
 import screen.gameplay.BowlingWallnutScreen;
 import screen.gameplay.BeghouledScreen;
 import screen.gameplay.IZombieScreen;
+import screen.gameplay.NetworkIZombieScreen;
 import screen.gameplay.VaseBreakerScreen;
 import screen.gameplay.ZombotanyScreen;
 
 public final class PvzGame extends Game {
 
     private App app;
+    private NetworkEventListener inviteListener;
+    private NetworkEventListener matchFoundListener;
 
     /**
      * Phase-2 graphical shortcuts can open a menu from places that the original
@@ -34,6 +42,7 @@ public final class PvzGame extends Game {
     public void create() {
         app = new App();
         System.out.println(app.start().getMessage());
+        attachMatchmakingListeners();
 
         setScreen(new CheatScreen(this, app));
     }
@@ -113,7 +122,14 @@ public final class PvzGame extends Game {
         switch (session.getDefinition().getId()) {
             case VASE_BREAKER -> setScreen(new VaseBreakerScreen(this, app, session));
             case BOWLING_WALLNUT -> setScreen(new BowlingWallnutScreen(this, app, session));
-            case I_ZOMBIE -> setScreen(new IZombieScreen(this, app, session));
+            case I_ZOMBIE -> {
+                if (session.getState()
+                        == model.miniGame.MiniGameLifecycleState.SELECTED) {
+                    setScreen(new IZombieMatchmakingScreen(this, app, session));
+                } else {
+                    setScreen(new IZombieScreen(this, app, session));
+                }
+            }
             case BEGHOULED -> setScreen(new BeghouledScreen(this, app, session));
             case ZOMBOTANY -> {
                 if (session.getState() == model.miniGame.MiniGameLifecycleState.SELECTED) {
@@ -133,13 +149,38 @@ public final class PvzGame extends Game {
         return app;
     }
 
+    private void attachMatchmakingListeners() {
+        inviteListener = app.getMatchmakingClient().onInvite(invite ->
+                Gdx.app.postRunnable(() -> setScreen(
+                        new IZombieInviteScreen(this, app, invite))));
+        matchFoundListener = app.getMatchmakingClient().onMatchFound(assignment ->
+                Gdx.app.postRunnable(() -> beginNetworkIZombie(assignment)));
+    }
+
+    private void beginNetworkIZombie(MatchAssignment assignment) {
+        User user = Store.getLoggedInUser();
+        if (assignment == null || user == null) {
+            return;
+        }
+        Store.setActiveNetworkMatch(assignment);
+        setScreen(new NetworkIZombieScreen(this, app, assignment));
+    }
+
     @Override
     public void dispose() {
+        if (app != null && inviteListener != null) {
+            app.getNetworkClient().removeEventListener(
+                    ProtocolAction.MATCH_INVITE_RECEIVED, inviteListener);
+        }
+        if (app != null && matchFoundListener != null) {
+            app.getNetworkClient().removeEventListener(
+                    ProtocolAction.MATCH_FOUND, matchFoundListener);
+        }
         if (getScreen() != null) {
             getScreen().dispose();
         }
-        if (app != null && app.getUserService() != null) {
-            app.getUserService().shutdown();
+        if (app != null) {
+            app.shutdown();
         }
         super.dispose();
     }

@@ -55,7 +55,7 @@ public final class CheatScreen implements Screen {
         root.add(new Label("Jump to any menu:", skin)).padBottom(8).row();
 
         statusLabel = new Label(
-                "Authenticated previews use the first saved account if you skip Login.",
+                "Local previews use the first saved account. Online features require Login.",
                 skin
         );
         statusLabel.setWrap(true);
@@ -150,7 +150,8 @@ public final class CheatScreen implements Screen {
             User preview = Store.getUsers().get(0);
             preview.applyDefaults();
             Store.setLoggedInUser(preview);
-            statusLabel.setText("Dev preview user: " + preview.getUsername());
+            statusLabel.setText("Local preview user: " + preview.getUsername()
+                    + " - use Login before opening online modes.");
             return true;
         }
 

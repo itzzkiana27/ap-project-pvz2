@@ -7,6 +7,7 @@ import model.scored.ScoredGameSession;
 import model.user.AuthFlowState;
 import model.user.User;
 import model.enums.MenuName;
+import network.protocol.matchmaking.MatchAssignment;
 
 import java.util.ArrayList;
 
@@ -18,6 +19,7 @@ public class Store {
     private static Simulation activeSimulation;
     private static MiniGameSession activeMiniGameSession;
     private static ScoredGameSession activeScoredGameSession;
+    private static MatchAssignment activeNetworkMatch;
     private static MenuName currentMenu = MenuName.REGISTER;
     private static boolean running = true;
 
@@ -73,6 +75,14 @@ public class Store {
 
     public static void setActiveScoredGameSession(ScoredGameSession session) {
         activeScoredGameSession = session;
+    }
+
+    public static MatchAssignment getActiveNetworkMatch() {
+        return activeNetworkMatch;
+    }
+
+    public static void setActiveNetworkMatch(MatchAssignment match) {
+        activeNetworkMatch = match;
     }
 
     public static AuthFlowState getAuthFlow() {

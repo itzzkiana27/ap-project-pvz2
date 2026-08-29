@@ -7,6 +7,9 @@ import model.user.AuthFlowState;
 import model.user.User;
 import service.PasswordService;
 import service.UserService;
+import service.online.OnlineAccountService;
+
+import java.util.concurrent.CompletableFuture;
 
 /**
  * The login flow and the password-recovery flow.
@@ -18,10 +21,20 @@ public class LoginMenuController {
 
     private final UserService userService;
     private final PasswordService passwordService;
+    private final OnlineAccountService onlineAccounts;
 
     public LoginMenuController(UserService userService, PasswordService passwordService) {
+        this(userService, passwordService, null);
+    }
+
+    public LoginMenuController(
+            UserService userService,
+            PasswordService passwordService,
+            OnlineAccountService onlineAccounts
+    ) {
         this.userService = userService;
         this.passwordService = passwordService;
+        this.onlineAccounts = onlineAccounts;
     }
 
     /** Handles {@code login -u <username> -p <password> [-stay-logged-in]}. */
@@ -49,6 +62,19 @@ public class LoginMenuController {
         result.appendToMessage("welcome " + user.getNickname());
 
         return result;
+    }
+
+    /** Non-blocking server login used by the LibGDX login screen. */
+    public CompletableFuture<Result<String>> loginAsync(
+            String username,
+            String password,
+            boolean stayLoggedIn
+    ) {
+        if (onlineAccounts == null) {
+            return CompletableFuture.completedFuture(
+                    login(username, password, stayLoggedIn));
+        }
+        return onlineAccounts.login(username, password, stayLoggedIn);
     }
 
     /** Handles {@code forget password -u <username> -e <email>}. */

@@ -12,7 +12,6 @@ import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import controller.App;
 import controller.RegisterMenuController;
-import model.Result;
 import pvz.skin.PvzSkin;
 
 public final class RegisterScreen implements Screen {
@@ -79,21 +78,26 @@ public final class RegisterScreen implements Screen {
         nextButton.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                Result<String> result = registerController.register(
+                nextButton.setDisabled(true);
+                nextButton.setText("Checking...");
+                registerController.registerAsync(
                         usernameField.getText(),
                         passwordField.getText(),
                         repeatPasswordField.getText(),
                         nicknameField.getText(),
                         emailField.getText(),
                         genderBox.getSelected()
-                );
-
-                if (result.getStatus()) {
-                    // پیام موفقیت شامل متن رندرشده‌ی سوالات امنیتیه؛ اینجا فقط رفتن به مرحله‌ی بعد لازمه
-                    showSecurityQuestionStep();
-                } else {
-                    toast.showError(result.getMessage());
-                }
+                ).whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
+                    nextButton.setDisabled(false);
+                    nextButton.setText("Next");
+                    if (failure != null) {
+                        toast.showError("Could not contact the account server.");
+                    } else if (result.getStatus()) {
+                        showSecurityQuestionStep();
+                    } else {
+                        toast.showError(result.getMessage());
+                    }
+                }));
             }
         });
         root.add(nextButton).colspan(2).padTop(20).row();
@@ -138,19 +142,25 @@ public final class RegisterScreen implements Screen {
             public void changed(ChangeEvent event, Actor actor) {
                 int questionNumber = questionBox.getSelectedIndex() + 1; // catalog is 1-based
 
-                Result<String> result = registerController.pickQuestion(
+                finishButton.setDisabled(true);
+                finishButton.setText("Connecting...");
+                registerController.pickQuestionAsync(
                         questionNumber,
                         answerField.getText(),
                         answerConfirmField.getText()
-                );
-
-                if (result.getStatus()) {
-                    toast.showInfo(result.getMessage());
-                    model.Store.setCurrentMenu(model.enums.MenuName.LOGIN);
-                    game.goToScreenForCurrentMenu();
-                } else {
-                    toast.showError(result.getMessage());
-                }
+                ).whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
+                    finishButton.setDisabled(false);
+                    finishButton.setText("Create account");
+                    if (failure != null) {
+                        toast.showError("Could not contact the account server.");
+                    } else if (result.getStatus()) {
+                        toast.showInfo(result.getMessage());
+                        model.Store.setCurrentMenu(model.enums.MenuName.LOGIN);
+                        game.goToScreenForCurrentMenu();
+                    } else {
+                        toast.showError(result.getMessage());
+                    }
+                }));
             }
         });
         root.add(finishButton).colspan(2).padTop(20);
