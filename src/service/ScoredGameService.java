@@ -219,6 +219,7 @@ public final class ScoredGameService {
         result.setData(new ScoredGameBoardSnapshot(
                 session.getState(),
                 session.getSimulation().getSunAmount(),
+                session.getScore().total(),
                 session.getSelection().getChosen(),
                 plants,
                 zombies));
@@ -244,5 +245,16 @@ public final class ScoredGameService {
             result.appendToMessage(
                     ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + (current - previous));
         }
+    }
+    // add alongside boardSimulation(...)
+    public Result<model.GameEngine> combatEngine(User user) {
+        Result<model.GameEngine> result = new Result<>();
+        ScoredGameSession session = ownedAny(user, result);
+        if (session == null) {
+            return result;
+        }
+        result.setStatus(true);
+        result.setData(session.getCombatEngine());
+        return result;
     }
 }

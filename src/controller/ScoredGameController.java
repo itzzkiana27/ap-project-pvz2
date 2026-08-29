@@ -46,4 +46,9 @@ public final class ScoredGameController {
     public Result<String> start(PlantSelection chosenSelection) {
         return service.start(Store.getLoggedInUser(), chosenSelection);
     }
+
+    // add alongside boardSimulation()
+    public Result<model.GameEngine> combatEngine() {
+        return service.combatEngine(Store.getLoggedInUser());
+    }
 }

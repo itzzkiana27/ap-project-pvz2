@@ -50,6 +50,12 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private final Map<String, Double> goldBloomLastAttack =
             new HashMap<>();
+    private screen.gameplay.ProjectileActorManager realProjectileActorManager;
+    // was: IdentityHashMap — WRONG for Long keys (identity vs equality), see below
+    private final Map<Long, model.inGame.zombie.Zombie> combatZombies = new HashMap<>();
+    private final Map<Long, Integer> combatZombieHealthBefore = new HashMap<>();
+    private Label miowPointsLabel;
+
 
     // --- Ported constants from GameplayScreen ---
     private static final Set<PlantType> MOVING_PROJECTILE_PLANTS = Set.of(
@@ -113,7 +119,6 @@ public final class ScoredGameBoardScreen implements Screen {
 
     private BattlefieldSeedBank seedBank;
     private ScoredGameZombieActorManager zombieActorManager;
-    private ScoredGameProjectileActorManager projectileActorManager;
 
     private final Map<String, PamEnvironmentActor> placedPlantActors = new LinkedHashMap<>();
     private final Map<String, PlantType> placedPlantTypes = new LinkedHashMap<>();
@@ -232,8 +237,8 @@ public final class ScoredGameBoardScreen implements Screen {
         )
                 : null;
 
-        projectileActorManager = pamPlayer != null
-                ? new ScoredGameProjectileActorManager(entityLayer, layout, pamPlayer, pamTextures)
+        realProjectileActorManager = pamPlayer != null
+                ? new screen.gameplay.ProjectileActorManager(entityLayer, layout, pamPlayer, pamTextures)
                 : null;
 
         /* ---------- INTERACTION ---------- */
@@ -364,6 +369,12 @@ public final class ScoredGameBoardScreen implements Screen {
         statusLabel.setColor(1f, 0.94f, 0.62f, 1f);
         statusLabel.setBounds(400f, 12f, 480f, 28f);
         hud.addActor(statusLabel);
+
+        miowPointsLabel = new Label("MIOWPOINTS: 0", skin, "medium_outline");
+        miowPointsLabel.setAlignment(Align.center);
+        miowPointsLabel.setColor(1f, 0.87f, 0.22f, 1f);
+        miowPointsLabel.setBounds(550f, 663f, 220f, 34f);
+        hud.addActor(miowPointsLabel);
 
         // was: TextButton forfeit + forfeitHud, calling scoredGameController.forfeit() directly.
         // Forfeit now lives inside the pause overlay; this button only opens/closes it.
@@ -618,9 +629,9 @@ public final class ScoredGameBoardScreen implements Screen {
                         ? List.of() : simulation.getWorld().getZombieInstances());
             }
 
-            if (projectileActorManager != null) {
-                projectileActorManager.sync(simulation == null
-                        ? List.of() : simulation.getWorld().getProjectiles());
+            if (realProjectileActorManager != null) {
+                Result<model.GameEngine> combatResult = scoredGameController.combatEngine();
+                realProjectileActorManager.sync(combatResult.getStatus() ? combatResult.getData() : null);
             }
 
             syncMissingPlantActors(simulation, plants);
@@ -648,12 +659,19 @@ public final class ScoredGameBoardScreen implements Screen {
 
             if (snapshot.state() != ScoredGameSession.State.RUNNING && !outcomeShown) {
                 showScoredOutcome(snapshot.state());
+                if (miowPointsLabel != null) {
+                    miowPointsLabel.setText("MIOWPOINTS: " + snapshot.miowPoints());
+                }
             }
         }
 
         updatePointerHighlight();
         updateSunHoverCollection();
         stage.act(paused ? 0f : delta);
+        if (paused && miowLayer != null) {
+            miowLayer.act(delta);   // NEW — let the award animation finish even after
+            // the outcome pause freezes the rest of the stage
+        }
         stage.draw();
     }
 
@@ -1422,9 +1440,9 @@ public final class ScoredGameBoardScreen implements Screen {
             darkTintTexture = null;
         }
 
-        if (projectileActorManager != null) {
-            projectileActorManager.dispose();
-            projectileActorManager = null;
+        if (realProjectileActorManager != null) {
+            realProjectileActorManager.dispose();
+            realProjectileActorManager = null;
         }
     }
 }

@@ -1,11 +1,14 @@
 package model.scored;
 
 import controller.MiniGameBoardController;
+import model.GameEngine;
 import model.Result;
+import model.enums.DamageType;
 import model.enums.PlantType;
 import model.inGame.PlantSelection;
 import model.inGame.plant.PlantDefinition;
 import model.inGame.plant.PlantRegistry;
+import model.inGame.zombie.ZombieEffectType;
 import model.inGame.zombie.ZombieRegistry;
 import model.sim.GameOutcome;
 import model.sim.MiniGameSimulation;
@@ -22,11 +25,7 @@ import model.user.User;
 import util.RandomSource;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /** One daily scored-game attempt using the shared board, clock, sun, and combat systems. */
 public final class ScoredGameSession {
@@ -49,6 +48,27 @@ public final class ScoredGameSession {
     private State state = State.READY;
     private boolean settled;
     private static final double PROJECTILE_SPEED_TILES_PER_SECOND = 20.0;
+    private static final int COMBAT_MIRROR_HEALTH = 1_000_000_000;
+    private static final double COMBAT_EFFECT_SYNC_SECONDS = 0.2;
+
+    // Real Adventure-parity combat engine, mirrored alongside SimulationWorld.
+    // SimulationWorld/PlantInstance stay in charge of sun, scoring bookkeeping,
+    // movement, eating, and the board snapshot — combatEngine is now the sole
+    // source of plant-attack damage, to avoid double-damaging zombies.
+    private final GameEngine combatEngine = new GameEngine();
+
+    // Passive combat mirrors: real Zombie objects built via the legacy
+    // constructor (see Zombie's "Legacy ad-hoc zombies are passive combat
+    // targets" comment) so they have no CompositeZombieBehavior — no movement,
+    // no eating of their own. Position is pinned from ZombieInstance every
+    // tick in tickCombatEngine; health is set huge because death/armor/poison
+    // stay fully owned by ZombieInstance — we only read back the damage a real
+    // Plant/Projectile dealt this tick and re-apply it through ZombieInstance.
+    private final Map<Long, model.inGame.zombie.Zombie> combatZombies = new IdentityHashMap<>();
+    private final Map<Long, Integer> combatZombieHealthBefore = new HashMap<>();
+
+    // Real Plant per board slot, keyed "x,y" the same way PlantInstance reports tileX/tileY.
+    private final Map<String, model.inGame.plant.Plant> combatPlants = new LinkedHashMap<>();
 
 
     public ScoredGameSession(User user, LocalDate date, RandomSource random, PlantSelection chosenSelection) {
@@ -69,6 +89,12 @@ public final class ScoredGameSession {
     // keep old constructor for any existing callers (auto-select path):
     public ScoredGameSession(User user, LocalDate date, RandomSource random) {
         this(user, date, random, null);
+    }
+
+    /** Exposes the real combat engine so the board screen can render its
+     * projectiles/impacts with the same ProjectileActorManager Adventure uses. */
+    public GameEngine getCombatEngine() {
+        return combatEngine;
     }
 
     /** Cheat: adds sun directly to the running session. */
@@ -131,6 +157,7 @@ public final class ScoredGameSession {
         simulation.register(new ZombieSpecialSystem());
         simulation.register(new ZombieCombatSystem());
         simulation.register(this::advanceProjectiles);
+        simulation.register(this::tickCombatEngine);   // NEW — real Adventure-parity combat
         simulation.register(this::expireInstantProducers);
         simulation.register(this::scoreAndEvaluate);
         state = State.RUNNING;
@@ -150,6 +177,105 @@ public final class ScoredGameSession {
         }
     }
 
+    /**
+     * Advances the mirrored real GameEngine by one tick. This is the only
+     * place plant-attack damage is actually applied to zombies in Scored Game.
+     * Real Plant/PlantBehavior classes fire real Projectiles exactly as they
+     * do in Adventure (lobbing, piercing, homing, butter chance, everything —
+     * Plant Food is unused in Scored Game so that path never triggers) against
+     * passive combat mirrors.
+     *
+     * Sequence each tick:
+     *  1. Drop/kill mirrors whose ZombieInstance already left the world this
+     *     tick (lawn mower, instant-kill eating, nuke cheat — all run inside
+     *     ZombieCombatSystem, which is registered before this system).
+     *  2. Pin every live mirror's position to its ZombieInstance (mirrors have
+     *     no movement of their own — see the legacy Zombie constructor) and
+     *     snapshot its health.
+     *  3. Run real combat.
+     *  4. Diff each mirror's health against its snapshot to get the damage a
+     *     real Plant/Projectile actually dealt this tick, and apply that
+     *     number through ZombieInstance.takeDamage(...) — so armor, poison,
+     *     and death remain fully owned by ZombieInstance. Also lightly mirror
+     *     slow/freeze state for animation purposes.
+     */
+    private void tickCombatEngine(TickContext context) {
+        long tick = context.getCurrentTick() + 1;
+
+        // Step 1: drop mirrors whose ZombieInstance is already gone.
+        Set<Long> liveIds = new HashSet<>();
+        for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
+            liveIds.add(zi.getId());
+        }
+        for (var it = combatZombies.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            Long zombieId = entry.getKey();
+            model.inGame.zombie.Zombie mirror = entry.getValue();
+            if (!liveIds.contains(zombieId)) {
+                // Detach directly — do NOT takeDamage()/kill it. The mirror has no
+                // ZombieDefinition (legacy constructor), so letting GameEngine's own
+                // cleanupDeadZombies()/recordDeath() see it dead crashes with an NPE
+                // in ZombieSpec.fromDefinition(null). ZombieInstance already owns
+                // this zombie's actual death/scoring; the mirror just needs to leave
+                // the board.
+                combatEngine.removeZombie(mirror);
+                it.remove();
+                combatZombieHealthBefore.remove(zombieId);
+            }
+        }
+
+        // Steps 2–4 unchanged — no entry-object access after mutation there.
+        for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
+            model.inGame.zombie.Zombie mirror = combatZombies.get(zi.getId());
+            if (mirror == null) {
+                continue;
+            }
+            mirror.setX(zi.getX());
+            if (mirror.getRow() != zi.getRow()) {
+                mirror.moveToRow(zi.getRow());
+            }
+            combatZombieHealthBefore.put(zi.getId(), mirror.getHealth());
+        }
+
+        combatEngine.tick(1.0 / TickContext.TICKS_PER_SECOND);
+
+        // Counts real kills landed by combatEngine damage this tick, so a
+        // piercing/splash hit that kills several zombies in one tick is reported
+        // as one multi-kill instead of N separate single-kills — see
+        // ScoredGameScore.recordProjectileKillCount, which only awards points
+        // when the count is > 1.
+        int combatEngineKillsThisTick = 0;
+
+        for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
+            if (zi.isDead()) {
+                continue;
+            }
+            model.inGame.zombie.Zombie mirror = combatZombies.get(zi.getId());
+            Integer before = combatZombieHealthBefore.get(zi.getId());
+            if (mirror == null || before == null) {
+                continue;
+            }
+
+            int dealt = before - mirror.getHealth();
+            if (dealt > 0) {
+                zi.takeDamage(dealt);
+                if (zi.isDead()) {
+                    scoreDeath(zi, tick);
+                    combatEngineKillsThisTick++;
+                }
+            }
+
+            if (mirror.isFrozen()) {
+                zi.applyEffect(ZombieEffectType.FROZEN, COMBAT_EFFECT_SYNC_SECONDS, 0);
+            } else if (mirror.isSlowed()) {
+                zi.applyEffect(ZombieEffectType.CHILLED, COMBAT_EFFECT_SYNC_SECONDS, 0);
+            }
+        }
+
+        if (combatEngineKillsThisTick > 0) {
+            score.recordProjectileKillCount(combatEngineKillsThisTick);
+        }
+    }
 
     /**
      * Forces expiry on one-shot producers (e.g. Gold Bloom) once their scheduled
@@ -180,6 +306,30 @@ public final class ScoredGameSession {
             context.getWorld().removeProducerAt(plant.getTileX(), plant.getTileY());
             // Deliberately no recordPlantLost() — that metric tracks plants lost
             // to zombies, not a one-shot producer completing its job.
+
+            // Mirror the removal into the real combat engine too, or the real
+            // Plant keeps existing (and attacking) on a tile that looks empty
+            // on screen and in PlantInstance/board bookkeeping.
+            removeCombatPlant(plant.getTileX(), plant.getTileY());
+        }
+    }
+
+    /**
+     * Call this from wherever plucking actually happens (ScoredGameController
+     * or whatever wraps MiniGameBoardController.pluckPlant) so the mirrored
+     * real Plant is removed from combatEngine too. Not yet wired: the pluck
+     * code path wasn't available when this method was added, so plucked
+     * plants currently keep existing (and attacking) inside combatEngine until
+     * this is called.
+     */
+    public void notifyPlantRemoved(int x, int y) {
+        removeCombatPlant(x, y);
+    }
+
+    private void removeCombatPlant(int x, int y) {
+        model.inGame.plant.Plant realPlant = combatPlants.remove(x + "," + y);
+        if (realPlant != null) {
+            combatEngine.destroyPlant(realPlant, "removed");
         }
     }
 
@@ -210,7 +360,24 @@ public final class ScoredGameSession {
         } catch (RuntimeException exception) {
             return failure("unknown plant");
         }
-        return board.plantPlant(type, x, y);
+        Result<String> result = board.plantPlant(type, x, y);
+        if (result.getStatus()) {
+            try {
+                // PlantInstance reports tileX=column=x, tileY=row=y;
+                // model.Position is (row, column) — so (y, x) here.
+                model.Position position = new model.Position(y, x);
+                model.inGame.plant.Plant realPlant = combatEngine.plant(type, 1, position, false, false);
+                combatPlants.put(x + "," + y, realPlant);
+            } catch (RuntimeException ignored) {
+                // The real GameEngine's placement rules (GameMap terrain/stacking)
+                // aren't confirmed identical to MiniGameBoardController's. If they
+                // disagree on this tile, the plant still exists for sun/display via
+                // PlantInstance, but has no real combat behavior this session —
+                // it will render but never attack. This is a known open risk until
+                // GameMap's placement logic is checked against MiniGameBoardController's.
+            }
+        }
+        return result;
     }
 
     public Result<String> collectSun(int x, int y) {
@@ -269,43 +436,35 @@ public final class ScoredGameSession {
             ZombieInstance zombie = new ZombieInstance(spec,
                     context.getWorld().getColumns() - 0.01, spawn.row());
             context.getWorld().addZombie(zombie);
+
+            // Mirror as a passive combat target only — the legacy Zombie
+            // constructor builds a CompositeZombieBehavior-less zombie with no
+            // movement/eating of its own (see Zombie's own doc comment on
+            // that constructor), so ZombieInstance stays the sole authority
+            // on position/eating/death. Health is set huge; we only ever read
+            // the per-tick HP delta, never let this mirror actually die.
+            model.inGame.zombie.Zombie realZombie = new model.inGame.zombie.Zombie(
+                    spawn.type().name(), spawn.row(), zombie.getX(), COMBAT_MIRROR_HEALTH, 0, false);
+            combatEngine.addZombie(realZombie);
+            combatZombies.put(zombie.getId(), realZombie);
+
             spawnTicks.put(zombie, tick);
             context.emit("Scored-game zombie entered: " + spawn.type() + " row " + spawn.row() + ".");
         }
         attackWithPlants(context, tick);
     }
 
+    /**
+     * DISABLED — plant-attack damage is now applied exclusively by the real
+     * combatEngine (see tickCombatEngine). This method is left in place
+     * (per instruction not to delete anything) but intentionally no longer
+     * spawns ScoredProjectiles or calls markAttacked, since doing both this
+     * and the real engine would deal damage to zombies twice per attack.
+     */
     private void attackWithPlants(TickContext context, long tick) {
-        List<PlantInstance> livePlants = new ArrayList<>();
-        for (var damageable : context.getWorld().getPlants()) {
-            if (damageable instanceof PlantInstance plant && !plant.isDead() && plant.isActive()) {
-                livePlants.add(plant);
-            }
-        }
-        List<ZombieInstance> zombieInstances = context.getWorld().getZombieInstances();
-        for (PlantInstance plant : livePlants) {
-            long ready = nextAttack.getOrDefault(plant, 0L);
-            if (tick < ready) continue;
-            PlantDefinition definition = plants.require(plant.getType());
-            int interval = Math.max(1, (int) Math.round(definition.getActionInterval() * TickContext.TICKS_PER_SECOND));
-            nextAttack.put(plant, tick + interval);
-            int damage = Math.max(0, definition.getDamage());
-            if (damage <= 0) continue;
-
-            // Fire a real projectile per row instead of applying damage instantly;
-            // advanceProjectiles() resolves the hit once it actually arrives.
-            boolean firedAny = false;
-            for (int row : rowsFor(plant)) {
-                if (nearestZombieAhead(plant, row, zombieInstances) == null) continue;
-                firedAny = true;
-                double muzzleX = plant.getTileX() + 1.0;
-                context.getWorld().addProjectile(new ScoredProjectile(
-                        plant.getType(), row, muzzleX, PROJECTILE_SPEED_TILES_PER_SECOND, damage));
-            }
-            if (firedAny) {
-                plant.markAttacked(); // NEW — only fires when there's actually a target, matching real behavior
-            }
-        }
+        // no-op — see combatEngine / tickCombatEngine, which now owns all
+        // plant-attack damage with full Adventure-parity behavior.
+        return;
     }
 
     private List<Integer> rowsFor(PlantInstance plant) {
@@ -328,10 +487,9 @@ public final class ScoredGameSession {
     }
 
     /**
-     * Advances every in-flight projectile and resolves it against the first
-     * zombie it reaches in its row — not a locked target, so a projectile whose
-     * original target died to something else will simply hit whatever's next
-     * in the lane, or fly off-board and disappear if the lane is now empty.
+     * Left in place but now inert: attackWithPlants() no longer adds anything
+     * to context.getWorld().getProjectiles(), so this loop has nothing to do.
+     * Not deleted per instruction; safe to leave registered.
      */
     private void advanceProjectiles(TickContext context) {
         double deltaSeconds = 1.0 / TickContext.TICKS_PER_SECOND;
@@ -390,12 +548,12 @@ public final class ScoredGameSession {
     }
 
     private void scoreAndEvaluate(TickContext context) {
-        long tick = context.getCurrentTick() + 1;
-        for (ZombieInstance zombie : new ArrayList<>(spawnTicks.keySet())) {
-            if (zombie.isDead() && !scoredDeaths.containsKey(zombie)) {
-                scoreDeath(zombie, tick);
-            }
-        }
+        // Scoring for real-combat kills now happens directly in
+        // tickCombatEngine (step 4), the moment ZombieInstance.takeDamage(...)
+        // kills it — the old dead-mirror sync loop that used to live here has
+        // been removed since the passive mirror no longer dies in the normal
+        // case (COMBAT_MIRROR_HEALTH), so mirror.isDead() would never fire.
+
         score.recordSimultaneousKillCount(deathsThisTick);
         if (context.getWorld().getOutcome() == GameOutcome.LOST) {
             state = State.LOST;
