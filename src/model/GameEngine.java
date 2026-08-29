@@ -728,6 +728,10 @@ public class GameEngine implements MowerState {
         return messages;
     }
 
+    public void removeZombie(Zombie zombie) {
+        zombies.remove(zombie);
+    }
+
     private void recordDeath(Zombie zombie, boolean cheatKill) {
         model.sim.zombie.ZombieSpec spec = model.sim.zombie.ZombieSpec.fromDefinition(zombie.getDefinition());
         pendingDeaths.add(new model.sim.zombie.ZombieDeath(

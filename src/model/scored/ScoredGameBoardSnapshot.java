@@ -14,12 +14,11 @@ import java.util.List;
 public record ScoredGameBoardSnapshot(
         ScoredGameSession.State state,
         int sun,
+        int miowPoints,
         List<PlantType> selection,
         List<PlacedPlant> plants,
         List<PlacedZombie> zombies
 ) {
     public record PlacedPlant(PlantType type, int row, int column) { }
-
-    /** id is ZombieInstance#getId(), stable across ticks — use it as the actor map key. */
     public record PlacedZombie(long id, ZombieType type, int row, double x) { }
 }
