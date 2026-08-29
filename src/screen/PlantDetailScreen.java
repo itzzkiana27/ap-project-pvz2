@@ -116,6 +116,7 @@ public final class PlantDetailScreen implements Screen {
         withArrows.add(buildArrowOverlay());
 
         root.add(withArrows).expand().center().pad(10f, 24f, 20f, 24f);
+        Phase2WalletHud.addDebugOnlyTopRight(stage, app.getGameController(), skin);
     }
 
     private Table buildTopBar() {
@@ -137,8 +138,10 @@ public final class PlantDetailScreen implements Screen {
         model.user.User user = Store.getLoggedInUser();
         int gems = user == null ? 0 : user.getGems();
         int coins = user == null ? 0 : user.getCoins();
-        resources.add(new Label(String.valueOf(gems), skin, "medium_outline")).padRight(18f);
-        resources.add(new Label(String.valueOf(coins), skin, "medium_outline"));
+        resources.add(Phase2WalletHud.tagGemLabel(
+                new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(18f);
+        resources.add(Phase2WalletHud.tagCoinLabel(
+                new Label(String.valueOf(coins), skin, "medium_outline")));
         topBar.add(resources).right();
         return topBar;
     }

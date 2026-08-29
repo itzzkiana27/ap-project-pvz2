@@ -129,6 +129,7 @@ public final class PlantSelectionScreen implements Screen {
             controller.beginScoredGame();
         }
         buildScreen();
+        Phase2WalletHud.addDebugOnlyTopRight(stage, app.getGameController(), skin);
     }
     // ---------------------------------------------------------------- layout
 
@@ -231,9 +232,11 @@ public final class PlantSelectionScreen implements Screen {
         int gems = user == null ? 0 : user.getGems();
         int coins = user == null ? 0 : user.getCoins();
         resources.add(icon(loadTexture(MAIN_MENU_ASSET_ROOT + "gem.png"), 30f, 39f)).padRight(5f);
-        resources.add(new Label(String.valueOf(gems), skin, "medium_outline")).padRight(18f);
+        resources.add(Phase2WalletHud.tagGemLabel(
+                new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(18f);
         resources.add(icon(loadTexture(MAIN_MENU_ASSET_ROOT + "coin.png"), 30f, 30f)).padRight(5f);
-        resources.add(new Label(String.valueOf(coins), skin, "medium_outline"));
+        resources.add(Phase2WalletHud.tagCoinLabel(
+                new Label(String.valueOf(coins), skin, "medium_outline")));
         topBar.add(resources).right();
         return topBar;
     }

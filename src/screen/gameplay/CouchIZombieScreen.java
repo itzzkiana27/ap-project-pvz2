@@ -39,6 +39,7 @@ import pvz.libpvz.pam.PamPlayer;
 import pvz.libpvz.textures.TextureBank;
 import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
 import server.match.MatchRuleException;
@@ -183,6 +184,7 @@ public final class CouchIZombieScreen implements Screen,
         });
         stage.addActor(boardInput);
         stage.addActor(buildHud());
+        Phase2WalletHud.addFullBottomRight(stage, app.getGameController(), skin);
     }
 
     private Group buildGrid() {

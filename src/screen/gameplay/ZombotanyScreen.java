@@ -54,6 +54,7 @@ import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
 
@@ -374,6 +375,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
         stage.addActor(interactionLayer);
         hudLayer = buildHud();
         stage.addActor(hudLayer);
+        Phase2WalletHud.addFullBottomRight(stage, app.getGameController(), skin);
 
         boardController = new MiniGameBoardController(
                 world(), state().getSelection(), app.getPlantSpecSource());

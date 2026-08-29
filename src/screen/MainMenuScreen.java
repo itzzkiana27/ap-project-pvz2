@@ -19,6 +19,7 @@ import com.badlogic.gdx.utils.Scaling;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 
 import controller.App;
+import controller.GameMenuController;
 import controller.MainMenuController;
 import controller.MenuController;
 import controller.NewsMenuController;
@@ -38,6 +39,7 @@ public final class MainMenuScreen implements Screen {
     private final PvzGame game;
 
     private final MainMenuController mainController;
+    private final GameMenuController gameController;
     private final MenuController menuController;
     private final NewsMenuController newsController;
 
@@ -62,6 +64,9 @@ public final class MainMenuScreen implements Screen {
 
         this.mainController =
                 app.getMainController();
+
+        this.gameController =
+                app.getGameController();
 
         this.menuController =
                 app.getMenuController();
@@ -100,6 +105,7 @@ public final class MainMenuScreen implements Screen {
         );
 
         buildScreen();
+        Phase2WalletHud.addDebugOnlyTopRight(stage, gameController, skin);
 
         refreshUnreadBadge();
     }
@@ -355,10 +361,12 @@ public final class MainMenuScreen implements Screen {
         ).padRight(5f);
 
         resources.add(
-                new Label(
-                        String.valueOf(gems),
-                        skin,
-                        "medium_outline"
+                Phase2WalletHud.tagGemLabel(
+                        new Label(
+                                String.valueOf(gems),
+                                skin,
+                                "medium_outline"
+                        )
                 )
         ).padRight(18f);
 
@@ -375,10 +383,12 @@ public final class MainMenuScreen implements Screen {
         ).padRight(5f);
 
         resources.add(
-                new Label(
-                        String.valueOf(coins),
-                        skin,
-                        "medium_outline"
+                Phase2WalletHud.tagCoinLabel(
+                        new Label(
+                                String.valueOf(coins),
+                                skin,
+                                "medium_outline"
+                        )
                 )
         );
 

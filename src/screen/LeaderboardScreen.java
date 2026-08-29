@@ -22,6 +22,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 
 import controller.App;
+import controller.GameMenuController;
 import controller.MainMenuController;
 import controller.MenuController;
 import model.Result;
@@ -57,6 +58,7 @@ public final class LeaderboardScreen implements Screen {
 
     private final PvzGame game;
     private final MainMenuController mainController;
+    private final GameMenuController gameController;
     private final MenuController menuController;
 
     private Stage stage;
@@ -85,6 +87,7 @@ public final class LeaderboardScreen implements Screen {
     ) {
         this.game = game;
         this.mainController = app.getMainController();
+        this.gameController = app.getGameController();
         this.menuController = app.getMenuController();
     }
 
@@ -141,6 +144,7 @@ public final class LeaderboardScreen implements Screen {
         );
 
         buildScreen();
+        Phase2WalletHud.addFullTopRight(stage, gameController, skin);
         refreshLeaderboard();
     }
 

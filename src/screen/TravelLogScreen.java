@@ -113,6 +113,7 @@ public final class TravelLogScreen implements Screen {
         Image background = new Image(backgroundTexture);
         background.setScaling(Scaling.fill);
         root.add(background);
+        Phase2WalletHud.addFullTopRight(stage, app.getGameController(), skin);
 
         Table content = new Table();
         content.setFillParent(true);

@@ -55,6 +55,7 @@ import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
 
@@ -257,6 +258,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
 
         hudLayer = buildHud();
         stage.addActor(hudLayer);
+        Phase2WalletHud.addFullBottomRight(stage, app.getGameController(), skin);
 
         pauseOutcomeLayer = new BattlefieldPauseOutcomeLayer(
                 whiteTexture,

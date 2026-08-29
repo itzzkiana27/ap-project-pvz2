@@ -244,6 +244,7 @@ public final class ScoredGameBoardScreen implements Screen {
 
         hudLayer = buildHud();
         stage.addActor(hudLayer);
+        Phase2WalletHud.addFullTopRight(stage, app.getGameController(), skin);
 
         /* ---------- SEED BANK ---------- */
 

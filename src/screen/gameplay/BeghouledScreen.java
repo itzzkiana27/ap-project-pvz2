@@ -46,6 +46,7 @@ import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
 
@@ -174,6 +175,7 @@ public final class BeghouledScreen implements Screen {
 
         stage.addActor(buildInteractionLayer());
         stage.addActor(buildHud());
+        Phase2WalletHud.addFullBottomRight(stage, app.getGameController(), skin);
 
         pauseOutcomeLayer = new BattlefieldPauseOutcomeLayer(
                 whiteTexture,

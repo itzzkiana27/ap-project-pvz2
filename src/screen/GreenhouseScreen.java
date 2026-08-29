@@ -23,6 +23,7 @@ import com.badlogic.gdx.utils.Scaling;
 import com.badlogic.gdx.utils.viewport.StretchViewport;
 import controller.App;
 import controller.GreenhouseController;
+import controller.GameMenuController;
 import controller.MenuController;
 import controller.ShopController;
 import model.Result;
@@ -84,6 +85,7 @@ public final class GreenhouseScreen implements Screen {
 
     private final PvzGame game;
     private final GreenhouseController greenhouseController;
+    private final GameMenuController gameController;
     private final ShopController shopController;
     private final MenuController menuController;
     private final Clock clock;
@@ -104,6 +106,7 @@ public final class GreenhouseScreen implements Screen {
     public GreenhouseScreen(PvzGame game, App app) {
         this.game = game;
         this.greenhouseController = app.getGreenhouseController();
+        this.gameController = app.getGameController();
         this.shopController = app.getShopController();
         this.menuController = app.getMenuController();
         this.clock = app.getUserService().getClock();
@@ -153,6 +156,7 @@ public final class GreenhouseScreen implements Screen {
         stage.addActor(buildBackground());
         stage.addActor(buildSlotsLayer());
         stage.addActor(buildTopHud());
+        Phase2WalletHud.addDebugOnlyTopRight(stage, gameController, skin);
         stage.addActor(buildPageControls());
         stage.addActor(buildToolButton());
     }
@@ -566,7 +570,13 @@ public final class GreenhouseScreen implements Screen {
         Image icon = new Image(loadTexture(iconPath));
         icon.setScaling(Scaling.fit);
         content.add(icon).size(28f, 28f).padRight(5f);
-        content.add(new Label(String.format("%,d", value), skin, "medium_outline"));
+        Label amount = new Label(String.format("%,d", value), skin, "medium_outline");
+        if (iconPath.contains("gem")) {
+            Phase2WalletHud.tagFormattedGemLabel(amount);
+        } else if (iconPath.contains("coin")) {
+            Phase2WalletHud.tagFormattedCoinLabel(amount);
+        }
+        content.add(amount);
         stack.add(content);
         return stack;
     }

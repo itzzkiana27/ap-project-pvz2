@@ -16,6 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import controller.App;
+import controller.GameMenuController;
 import controller.MenuController;
 import controller.SettingsMenuController;
 import model.Result;
@@ -25,6 +26,7 @@ public final class SettingsScreen implements Screen {
 
     private final PvzGame game;
     private final SettingsMenuController settingsController;
+    private final GameMenuController gameController;
     private final MenuController menuController;
 
     private Stage stage;
@@ -42,6 +44,7 @@ public final class SettingsScreen implements Screen {
     public SettingsScreen(PvzGame game, App app) {
         this.game = game;
         this.settingsController = app.getSettingsController();
+        this.gameController = app.getGameController();
         this.menuController = app.getMenuController();
     }
 
@@ -56,6 +59,7 @@ public final class SettingsScreen implements Screen {
         Gdx.input.setInputProcessor(stage);
 
         buildScreen();
+        Phase2WalletHud.addFullTopRight(stage, gameController, skin);
         loadCurrentSettings();
     }
 

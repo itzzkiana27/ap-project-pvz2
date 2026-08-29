@@ -98,6 +98,7 @@ public final class ScoredGameMenuScreen implements Screen {
         // without losing whatever animation state it's mid-way through.
         miowLayer.setPosition(36f, 210f);
         stage.addActor(miowLayer);
+        Phase2WalletHud.addFullTopRight(stage, app.getGameController(), skin);
     }
 
     private Image buildBackground() {

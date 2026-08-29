@@ -97,6 +97,7 @@ public final class CollectionScreen implements Screen {
         toast = new ToastManager(stage, skin);
         Gdx.input.setInputProcessor(stage);
         buildScreen();
+        Phase2WalletHud.addDebugOnlyTopRight(stage, app.getGameController(), skin);
     }
 
     private void buildScreen() {
@@ -226,9 +227,11 @@ public final class CollectionScreen implements Screen {
         int coins = user == null ? 0 : user.getCoins();
 
         resources.add(icon(loadTexture(MAIN_MENU_ASSET_ROOT + "gem.png"), 30f, 39f)).padRight(5f);
-        resources.add(new Label(String.valueOf(gems), skin, "medium_outline")).padRight(18f);
+        resources.add(Phase2WalletHud.tagGemLabel(
+                new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(18f);
         resources.add(icon(loadTexture(MAIN_MENU_ASSET_ROOT + "coin.png"), 30f, 30f)).padRight(5f);
-        resources.add(new Label(String.valueOf(coins), skin, "medium_outline"));
+        resources.add(Phase2WalletHud.tagCoinLabel(
+                new Label(String.valueOf(coins), skin, "medium_outline")));
         return resources;
     }
 

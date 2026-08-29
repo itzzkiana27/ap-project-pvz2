@@ -44,6 +44,7 @@ import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
 
@@ -177,6 +178,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
         interactionLayer = buildInteractionLayer();
         stage.addActor(interactionLayer);
         stage.addActor(buildHud());
+        Phase2WalletHud.addFullBottomRight(stage, app.getGameController(), skin);
         pauseOutcomeLayer = new BattlefieldPauseOutcomeLayer(
                 whiteTexture,
                 loadTexture(HUD_ROOT + "pause_board_reference.png"),

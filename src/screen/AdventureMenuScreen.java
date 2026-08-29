@@ -143,6 +143,7 @@ public final class AdventureMenuScreen implements Screen {
         root.add(buildBackground());
         root.add(selectedWorld == null ? buildChapterView() : buildLevelView());
         root.add(buildTopHud());
+        Phase2WalletHud.addDebugOnlyTopRight(stage, gameController, skin);
     }
 
     private Image buildBackground() {
@@ -295,9 +296,11 @@ public final class AdventureMenuScreen implements Screen {
         int coins = user == null ? 0 : user.getCoins();
 
         right.add(resourceIcon(MAIN_MENU_ASSET_ROOT + "gem.png")).size(31f, 39f).padRight(4f);
-        right.add(new Label(String.valueOf(gems), skin, "medium_outline")).padRight(13f);
+        right.add(Phase2WalletHud.tagGemLabel(
+                new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(13f);
         right.add(resourceIcon(MAIN_MENU_ASSET_ROOT + "coin.png")).size(31f, 31f).padRight(4f);
-        right.add(new Label(String.valueOf(coins), skin, "medium_outline")).padRight(9f);
+        right.add(Phase2WalletHud.tagCoinLabel(
+                new Label(String.valueOf(coins), skin, "medium_outline"))).padRight(9f);
 
         ImageButton shop = imageButton(
                 HUD_ASSET_ROOT + "shop_normal.png",

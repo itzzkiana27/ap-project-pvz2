@@ -154,6 +154,7 @@ public final class ShopScreen implements Screen {
         stage.addActor(buildBackground());
         stage.addActor(buildMainPanel());
         stage.addActor(buildTopHud());
+        Phase2WalletHud.addDebugOnlyTopRight(stage, app.getGameController(), skin);
     }
 
     private Actor buildBackground() {
@@ -645,6 +646,11 @@ public final class ShopScreen implements Screen {
         icon.setScaling(Scaling.fit);
         row.add(icon).size(27f, 27f).padRight(6f);
         Label amount = new Label(String.format(Locale.US, "%,d", value), skin, "medium_outline");
+        if (iconPath.contains("gem")) {
+            Phase2WalletHud.tagFormattedGemLabel(amount);
+        } else if (iconPath.contains("coin")) {
+            Phase2WalletHud.tagFormattedCoinLabel(amount);
+        }
         amount.setFontScale(0.90f);
         row.add(amount);
         stack.add(row);

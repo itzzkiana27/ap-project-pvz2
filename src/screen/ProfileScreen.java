@@ -18,6 +18,7 @@ import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 
 import controller.App;
+import controller.GameMenuController;
 import controller.MenuController;
 import controller.ProfileMenuController;
 import model.Result;
@@ -55,6 +56,7 @@ public final class ProfileScreen implements Screen {
 
     private final PvzGame game;
     private final ProfileMenuController profileController;
+    private final GameMenuController gameController;
     private final MenuController menuController;
 
     // ---------------------------------------------------------
@@ -105,6 +107,7 @@ public final class ProfileScreen implements Screen {
     public ProfileScreen(PvzGame game, App app) {
         this.game = game;
         this.profileController = app.getProfileController();
+        this.gameController = app.getGameController();
         this.menuController = app.getMenuController();
     }
 
@@ -131,6 +134,7 @@ public final class ProfileScreen implements Screen {
         Gdx.input.setInputProcessor(stage);
 
         buildScreen();
+        Phase2WalletHud.addDebugOnlyTopRight(stage, gameController, skin);
         refreshProfile();
     }
 
@@ -572,10 +576,10 @@ public final class ProfileScreen implements Screen {
                 new Label("0", skin);
 
         coinsValue =
-                new Label("0", skin);
+                Phase2WalletHud.tagCoinLabel(new Label("0", skin));
 
         gemsValue =
-                new Label("0", skin);
+                Phase2WalletHud.tagGemLabel(new Label("0", skin));
 
         levelsValue =
                 new Label("0", skin);
