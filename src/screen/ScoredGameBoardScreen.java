@@ -48,12 +48,8 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final float PLANT_ANIMATION_SCALE = 1.75f;
     private static final double GOLD_BLOOM_LIFESPAN_SECONDS = 1.2;
 
-    private final Map<String, Double> goldBloomLastAttack =
-            new HashMap<>();
+
     private screen.gameplay.ProjectileActorManager realProjectileActorManager;
-    // was: IdentityHashMap — WRONG for Long keys (identity vs equality), see below
-    private final Map<Long, model.inGame.zombie.Zombie> combatZombies = new HashMap<>();
-    private final Map<Long, Integer> combatZombieHealthBefore = new HashMap<>();
     private Label miowPointsLabel;
 
 
@@ -88,7 +84,6 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final float CACTUS_UP_POSE_SECONDS = 0.4f;
     private static final double BOWLING_BULB_RELOAD_STAGE_SECONDS = 0.3;
     private static final double SPLIT_PEA_RANGE = 20.0;
-    private static final double GOLD_BLOOM_IDLE_SECONDS = 0.5;
     private static final double CITRON_CHARGE_SECONDS = 0.5;
     private static final double CITRON_INTRO_IDLE_SECONDS = 0.3;
     private static final double CITRON_RECOVERY_SECONDS = 0.5;
@@ -139,7 +134,6 @@ public final class ScoredGameBoardScreen implements Screen {
     private static final int TICKS_PER_SECOND = 10;
     private boolean plantTestingCheatsEnabled;
     private boolean paused;
-    private Group pauseOverlay;
     private Texture darkTintTexture;
 
     private static final int SCORED_TEST_CHEAT_SUN_TOPUP = 999_999;
@@ -369,13 +363,6 @@ public final class ScoredGameBoardScreen implements Screen {
         statusLabel.setColor(1f, 0.94f, 0.62f, 1f);
         statusLabel.setBounds(400f, 12f, 480f, 28f);
         hud.addActor(statusLabel);
-
-        miowPointsLabel = new Label("MIOWPOINTS: 0", skin, "medium_outline");
-        miowPointsLabel.setAlignment(Align.center);
-        miowPointsLabel.setColor(1f, 0.87f, 0.22f, 1f);
-        miowPointsLabel.setBounds(550f, 663f, 220f, 34f);
-        hud.addActor(miowPointsLabel);
-
         // was: TextButton forfeit + forfeitHud, calling scoredGameController.forfeit() directly.
         // Forfeit now lives inside the pause overlay; this button only opens/closes it.
         TextButton pauseButton = new TextButton("PAUSE", skin, "purple");

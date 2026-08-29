@@ -51,21 +51,20 @@ public final class ScoredGameSession {
     private static final int COMBAT_MIRROR_HEALTH = 1_000_000_000;
     private static final double COMBAT_EFFECT_SYNC_SECONDS = 0.2;
 
-    // Real Adventure-parity combat engine, mirrored alongside SimulationWorld.
-    // SimulationWorld/PlantInstance stay in charge of sun, scoring bookkeeping,
-    // movement, eating, and the board snapshot — combatEngine is now the sole
-    // source of plant-attack damage, to avoid double-damaging zombies.
     private final GameEngine combatEngine = new GameEngine();
 
-    // Passive combat mirrors: real Zombie objects built via the legacy
-    // constructor (see Zombie's "Legacy ad-hoc zombies are passive combat
-    // targets" comment) so they have no CompositeZombieBehavior — no movement,
-    // no eating of their own. Position is pinned from ZombieInstance every
-    // tick in tickCombatEngine; health is set huge because death/armor/poison
-    // stay fully owned by ZombieInstance — we only read back the damage a real
-    // Plant/Projectile dealt this tick and re-apply it through ZombieInstance.
     private final Map<Long, model.inGame.zombie.Zombie> combatZombies = new IdentityHashMap<>();
     private final Map<Long, Integer> combatZombieHealthBefore = new HashMap<>();
+    // Mirrors GameplayScreen/ScoredGameBoardScreen's MINT_TYPES set.
+    private static final Set<PlantType> MINT_TYPES = Set.of(
+            PlantType.ENLIGHTEN_MINT, PlantType.APPEASE_MINT, PlantType.ARMA_MINT,
+            PlantType.BOMBARD_MINT, PlantType.ENFORCE_MINT, PlantType.REINFORCE_MINT,
+            PlantType.ENCHANT_MINT);
+
+    // Mirrors MintBehavior's own private constants — kept in sync manually since
+// MintBehavior doesn't expose them.
+    private static final double MINT_INTRO_SECONDS = 0.5;
+    private static final double MINT_OUTRO_SECONDS = 0.5;
 
     // Real Plant per board slot, keyed "x,y" the same way PlantInstance reports tileX/tileY.
     private final Map<String, model.inGame.plant.Plant> combatPlants = new LinkedHashMap<>();
@@ -176,29 +175,6 @@ public final class ScoredGameSession {
             }
         }
     }
-
-    /**
-     * Advances the mirrored real GameEngine by one tick. This is the only
-     * place plant-attack damage is actually applied to zombies in Scored Game.
-     * Real Plant/PlantBehavior classes fire real Projectiles exactly as they
-     * do in Adventure (lobbing, piercing, homing, butter chance, everything —
-     * Plant Food is unused in Scored Game so that path never triggers) against
-     * passive combat mirrors.
-     *
-     * Sequence each tick:
-     *  1. Drop/kill mirrors whose ZombieInstance already left the world this
-     *     tick (lawn mower, instant-kill eating, nuke cheat — all run inside
-     *     ZombieCombatSystem, which is registered before this system).
-     *  2. Pin every live mirror's position to its ZombieInstance (mirrors have
-     *     no movement of their own — see the legacy Zombie constructor) and
-     *     snapshot its health.
-     *  3. Run real combat.
-     *  4. Diff each mirror's health against its snapshot to get the damage a
-     *     real Plant/Projectile actually dealt this tick, and apply that
-     *     number through ZombieInstance.takeDamage(...) — so armor, poison,
-     *     and death remain fully owned by ZombieInstance. Also lightly mirror
-     *     slow/freeze state for animation purposes.
-     */
     private void tickCombatEngine(TickContext context) {
         long tick = context.getCurrentTick() + 1;
 
@@ -212,12 +188,6 @@ public final class ScoredGameSession {
             Long zombieId = entry.getKey();
             model.inGame.zombie.Zombie mirror = entry.getValue();
             if (!liveIds.contains(zombieId)) {
-                // Detach directly — do NOT takeDamage()/kill it. The mirror has no
-                // ZombieDefinition (legacy constructor), so letting GameEngine's own
-                // cleanupDeadZombies()/recordDeath() see it dead crashes with an NPE
-                // in ZombieSpec.fromDefinition(null). ZombieInstance already owns
-                // this zombie's actual death/scoring; the mirror just needs to leave
-                // the board.
                 combatEngine.removeZombie(mirror);
                 it.remove();
                 combatZombieHealthBefore.remove(zombieId);
@@ -239,11 +209,39 @@ public final class ScoredGameSession {
 
         combatEngine.tick(1.0 / TickContext.TICKS_PER_SECOND);
 
-        // Counts real kills landed by combatEngine damage this tick, so a
-        // piercing/splash hit that kills several zombies in one tick is reported
-        // as one multi-kill instead of N separate single-kills — see
-        // ScoredGameScore.recordProjectileKillCount, which only awards points
-        // when the count is > 1.
+        // NEW — bridges two signals from the real Plant onto the matching
+        // PlantInstance, since attackWithPlants() (the old bridge) is disabled
+        // and PlantInstance otherwise never learns anything happened:
+        //  1. "just attacked" -> markAttacked(), so ScoredGameBoardScreen's
+        //     isAttackingWithin(...)-driven idle->attack clip switching works.
+        //  2. "MINT_CLIP" -> mirrored so updateMintAnimation's
+        //     PlantInstance.getState("MINT_CLIP", ...) read reflects
+        //     MintBehavior's real intro/loop/outro progression instead of being
+        //     stuck on its "intro" default forever.
+        for (Map.Entry<String, model.inGame.plant.Plant> entry : combatPlants.entrySet()) {
+            model.inGame.plant.Plant realPlant = entry.getValue();
+            String[] coords = entry.getKey().split(",");
+            int x = Integer.parseInt(coords[0]);
+            int y = Integer.parseInt(coords[1]);
+            var tile = context.getWorld().getBoard().tileAt(x, y);
+            if (tile == null) {
+                continue;
+            }
+            PlantInstance target = tile.getStackedPlant() != null
+                    ? tile.getStackedPlant() : tile.getSupportPlant();
+            if (target == null) {
+                continue;
+            }
+
+            if (!realPlant.isDead() && realPlant.isAttackingWithin(1e-6)) {
+                target.markAttacked();
+            }
+
+            if (MINT_TYPES.contains(realPlant.getEffectiveType())) {
+                target.putState("MINT_CLIP", realPlant.getState("MINT_CLIP", String.class, "intro"));
+            }
+        }
+
         int combatEngineKillsThisTick = 0;
 
         for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
@@ -276,16 +274,6 @@ public final class ScoredGameSession {
             score.recordProjectileKillCount(combatEngineKillsThisTick);
         }
     }
-
-    /**
-     * Forces expiry on one-shot producers (e.g. Gold Bloom) once their scheduled
-     * lifespan elapses, then removes them from the board the same way
-     * ZombieCombatSystem.destroyPlant does. Idempotent: only touches a tile slot
-     * if it still holds the exact (now-dead) instance, so it never disturbs a
-     * slot ZombieCombatSystem or the player has already cleared or replanted —
-     * e.g. if a zombie kills this same plant first, it's already gone from
-     * world.getPlants() by the time this runs and is silently skipped.
-     */
     private void expireInstantProducers(TickContext context) {
         for (var damageable : new ArrayList<>(context.getWorld().getPlants())) {
             if (!(damageable instanceof PlantInstance plant)) continue;
@@ -368,6 +356,26 @@ public final class ScoredGameSession {
                 model.Position position = new model.Position(y, x);
                 model.inGame.plant.Plant realPlant = combatEngine.plant(type, 1, position, false, false);
                 combatPlants.put(x + "," + y, realPlant);
+
+                // NEW — nothing previously scheduled a mint's PlantInstance for
+                // removal, so it lingered on the board forever after its real
+                // Plant counterpart finished intro->loop->outro and expired.
+                // MintBehavior.onPlant() has already run synchronously inside
+                // combatEngine.plant() above and set MINT_BOOST_DURATION on
+                // realPlant, so its total lifespan is known now.
+                if (MINT_TYPES.contains(type)) {
+                    var tile = simulation.getWorld().getBoard().tileAt(x, y);
+                    PlantInstance target = tile == null ? null
+                            : (tile.getStackedPlant() != null
+                               ? tile.getStackedPlant() : tile.getSupportPlant());
+                    if (target != null) {
+                        double boostDuration = realPlant.getState(
+                                "MINT_BOOST_DURATION", Double.class, 5.0);
+                        double totalLifespan =
+                                MINT_INTRO_SECONDS + boostDuration + MINT_OUTRO_SECONDS;
+                        target.scheduleExpireAt(target.getAgeSeconds() + totalLifespan);
+                    }
+                }
             } catch (RuntimeException ignored) {
                 // The real GameEngine's placement rules (GameMap terrain/stacking)
                 // aren't confirmed identical to MiniGameBoardController's. If they
