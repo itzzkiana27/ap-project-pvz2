@@ -276,7 +276,8 @@ public final class IZombieMatchmakingScreen implements Screen {
 
     private void returnToTravelLog() {
         Store.setCurrentMenu(MenuName.TRAVEL_LOG);
-        game.setScreen(new TravelLogScreen(game, app, model.utility.TravelLogPage.MINIGAME));
+        Store.setCurrentMenu(model.enums.MenuName.NETWORK);
+        game.setScreen(new NetworkScreen(game, app));
     }
 
     private static String message(Throwable failure) {

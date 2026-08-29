@@ -46,6 +46,18 @@ public final class NetworkMatchClient {
         return submit(matchId, "PLACE_ZOMBIE", zombieType, column, row);
     }
 
+    public CompletableFuture<MatchSnapshot> shovelPlant(
+            String matchId, int column, int row
+    ) {
+        return submit(matchId, "SHOVEL_PLANT", "", column, row);
+    }
+
+    public CompletableFuture<MatchSnapshot> usePlantFood(
+            String matchId, int column, int row
+    ) {
+        return submit(matchId, "USE_PLANT_FOOD", "", column, row);
+    }
+
     public CompletableFuture<MatchSnapshot> leave(String matchId) {
         return request(ProtocolAction.LEAVE_MATCH, matchPayload(matchId))
                 .thenApply(response -> MatchSnapshot.fromJson(response.getPayload()));

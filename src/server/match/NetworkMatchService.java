@@ -122,6 +122,10 @@ public final class NetworkMatchService implements AutoCloseable {
                 message = match.placePlant(username, unitType, column, row);
             } else if ("PLACE_ZOMBIE".equals(action)) {
                 message = match.placeZombie(username, unitType, column, row);
+            } else if ("SHOVEL_PLANT".equals(action)) {
+                message = match.shovelPlant(username, column, row);
+            } else if ("USE_PLANT_FOOD".equals(action)) {
+                message = match.usePlantFood(username, column, row);
             } else {
                 throw new MatchRuleException(
                         ProtocolErrorCode.VALIDATION_ERROR,

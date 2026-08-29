@@ -121,7 +121,11 @@ public final class AccountClient {
 
     public CompletableFuture<Void> logout() {
         return authenticatedRequest(ProtocolAction.LOGOUT, new JsonObject())
-                .thenAccept(ignored -> {
+                .thenAccept(ignored -> { })
+                .whenComplete((ignored, failure) -> {
+                    // Logout is also a local state transition. Never retain an
+                    // old token/credential pair merely because the socket closed
+                    // while the server-side logout was in flight.
                     client.setAuthToken(null);
                     lastUsername = null;
                     lastPasswordHash = null;

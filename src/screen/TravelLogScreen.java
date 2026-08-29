@@ -808,9 +808,6 @@ public final class TravelLogScreen implements Screen {
 
         if (miniGame.definition().getId()
                 == model.miniGame.MiniGameId.I_ZOMBIE) {
-            levels.add(buildOnlineIZombieBadge(miniGame))
-                    .width(118f)
-                    .padLeft(8f);
             levels.add(buildCouchIZombieBadge(miniGame))
                     .width(118f)
                     .padLeft(8f);
@@ -957,53 +954,6 @@ public final class TravelLogScreen implements Screen {
                     .padTop(5f);
         }
 
-        return badge;
-    }
-
-    private Table buildOnlineIZombieBadge(MiniGameStatus miniGame) {
-        Table badge = new Table();
-        boolean available = miniGame.progress().isLevelUnlocked(1);
-        badge.setBackground(skin.newDrawable(
-                INNER_DRAWABLE,
-                levelBackgroundColor(false, available)
-        ));
-        badge.pad(6f, 5f, 6f, 5f);
-
-        Label title = new Label("ONLINE", skin, "medium_outline");
-        title.setColor(LIGHT_CYAN);
-        title.setAlignment(Align.center);
-        badge.add(title).center().row();
-
-        Label state = new Label(available ? "DUEL" : "LOCKED", skin);
-        state.setColor(available ? GOLD : PURPLE);
-        state.setAlignment(Align.center);
-        badge.add(state).center().padTop(2f).row();
-
-        if (available) {
-            TextButton play = new TextButton("PLAY", skin, "green");
-            play.addListener(new ChangeListener() {
-                @Override
-                public void changed(ChangeEvent event, Actor actor) {
-                    if (!app.getAccountClient().hasSessionCredentials()) {
-                        Store.setLoggedInUser(null);
-                        Store.setCurrentMenu(model.enums.MenuName.LOGIN);
-                        game.goToScreenForCurrentMenu();
-                        return;
-                    }
-                    Result<MiniGameSession> selected =
-                            travelController.selectMiniGame(
-                                    model.miniGame.MiniGameId.I_ZOMBIE.getToken(),
-                                    1
-                            );
-                    if (!selected.getStatus()) {
-                        toast.showInfo(selected.getMessage());
-                        return;
-                    }
-                    game.openActiveMiniGame();
-                }
-            });
-            badge.add(play).width(92f).height(28f).padTop(5f);
-        }
         return badge;
     }
 

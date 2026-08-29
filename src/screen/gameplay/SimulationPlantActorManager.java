@@ -37,6 +37,7 @@ public final class SimulationPlantActorManager {
     private final TextureBank textureBank;
     private final FileHandle pamRoot;
     private final Function<PlantType, Texture> fallbackTexture;
+    private final boolean renderAttackProjectiles;
     private final Map<String, Group> actors = new LinkedHashMap<>();
     private final Map<PlantInstance, Double> renderedAttacks = new IdentityHashMap<>();
     private final Map<PlantInstance, Long> attackVisualUntil = new IdentityHashMap<>();
@@ -50,6 +51,25 @@ public final class SimulationPlantActorManager {
             FileHandle pamRoot,
             Function<PlantType, Texture> fallbackTexture
     ) {
+        this(entityLayer, effectLayer, layout, pamPlayer, textureBank, pamRoot,
+                fallbackTexture, true);
+    }
+
+    /**
+     * Network-backed boards already receive authoritative projectile positions
+     * in every snapshot.  They pass {@code false} here so the Adventure attack
+     * animation does not create a second, presentation-only projectile.
+     */
+    public SimulationPlantActorManager(
+            Group entityLayer,
+            Group effectLayer,
+            BattlefieldLayout layout,
+            PamPlayer pamPlayer,
+            TextureBank textureBank,
+            FileHandle pamRoot,
+            Function<PlantType, Texture> fallbackTexture,
+            boolean renderAttackProjectiles
+    ) {
         this.entityLayer = entityLayer;
         this.effectLayer = effectLayer;
         this.layout = layout;
@@ -57,6 +77,7 @@ public final class SimulationPlantActorManager {
         this.textureBank = textureBank;
         this.pamRoot = pamRoot;
         this.fallbackTexture = fallbackTexture;
+        this.renderAttackProjectiles = renderAttackProjectiles;
     }
 
     public void sync(SimulationWorld world) {
@@ -210,6 +231,12 @@ public final class SimulationPlantActorManager {
             return;
         }
         renderedAttacks.put(plant, attackAt);
+        if (!renderAttackProjectiles) {
+            // The authoritative snapshot owns the projectile, but consuming
+            // this attack sequence is still necessary. Otherwise the attack
+            // PAM would restart on every rendered frame.
+            return;
+        }
         String style = plant.getState(
                 SimulationPlantCombatSystem.ATTACK_STYLE,
                 String.class,

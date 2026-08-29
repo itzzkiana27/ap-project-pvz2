@@ -47,6 +47,7 @@ public final class NetworkIZombieMatch {
     private long nextId = 1L;
     private int plantSun = STARTING_PLANT_SUN;
     private int zombieSun = STARTING_ZOMBIE_SUN;
+    private int plantFood = 2;
 
     public NetworkIZombieMatch(
             String matchId,
@@ -130,6 +131,36 @@ public final class NetworkIZombieMatch {
         return "Released " + readable(type.name()) + ".";
     }
 
+    public synchronized String shovelPlant(String username, int column, int row) {
+        requireRole(username, MatchRole.PLANTS);
+        requireRunning();
+        PlantUnit plant = plantAt(column, row);
+        if (plant == null) throw invalid("There is no plant on that tile.");
+        plants.remove(plant);
+        return "Removed " + readable(plant.type.name()) + ".";
+    }
+
+    public synchronized String usePlantFood(String username, int column, int row) {
+        requireRole(username, MatchRole.PLANTS);
+        requireRunning();
+        PlantUnit plant = plantAt(column, row);
+        if (plant == null) throw invalid("There is no plant on that tile.");
+        if (plantFood <= 0) throw invalid("No plant food remains.");
+        plantFood--;
+        plant.plantFoodSequence++;
+        plant.hp = Math.min(plant.stats.hp(), plant.hp + plant.stats.hp() / 3);
+        if (plant.stats.damage() > 0) {
+            for (ZombieUnit zombie : zombies) {
+                if (zombie.hp > 0 && zombie.row == plant.row
+                        && zombie.x >= plant.column) {
+                    zombie.hp = Math.max(0, zombie.hp - plant.stats.damage() * 3);
+                }
+            }
+            plant.attackSequence++;
+        }
+        return "Plant food activated on " + readable(plant.type.name()) + ".";
+    }
+
     public synchronized boolean advanceOneTick() {
         if (!"RUNNING".equals(status)) {
             return false;
@@ -168,7 +199,8 @@ public final class NetworkIZombieMatch {
                 .filter(unit -> unit.hp > 0)
                 .map(unit -> new MatchSnapshot.PlantState(
                         unit.id, unit.type.name(), unit.column, unit.row,
-                        unit.hp, unit.stats.hp()))
+                        unit.hp, unit.stats.hp(), unit.attackSequence,
+                        unit.plantFoodSequence))
                 .toList();
         List<MatchSnapshot.ZombieState> zombieStates = zombies.stream()
                 .filter(unit -> unit.hp > 0)
@@ -185,7 +217,7 @@ public final class NetworkIZombieMatch {
                 Math.ceil((TIME_LIMIT_TICKS - tick) / (double) TICKS_PER_SECOND));
         return new MatchSnapshot(
                 matchId, levelNumber, status, winnerRole, tick, remaining,
-                plantSun, zombieSun, rules.getRedLineColumn(),
+                plantSun, zombieSun, plantFood, rules.getRedLineColumn(),
                 plantPricesFor(levelNumber), zombiePricesFor(levelNumber), brainStates,
                 plantStates, zombieStates, projectileStates);
     }
@@ -237,13 +269,20 @@ public final class NetworkIZombieMatch {
 
     private void advancePlants() {
         for (PlantUnit plant : plants) {
-            if (plant.hp <= 0 || tick < plant.nextAttackTick) continue;
+            if (plant.hp <= 0 || plant.stats.damage() <= 0
+                    || tick < plant.nextAttackTick) continue;
             ZombieUnit target = nearestZombieToRight(plant);
             if (target == null) continue;
-            projectiles.add(new ProjectileUnit(
-                    nextId++, plant.type, plant.column + .65, plant.row,
-                    plant.stats.damage()));
+            if (plant.type == PlantType.BONK_CHOY) {
+                if (target.x > plant.column + 1.45) continue;
+                target.hp = Math.max(0, target.hp - plant.stats.damage());
+            } else {
+                projectiles.add(new ProjectileUnit(
+                        nextId++, plant.type, plant.column + .65, plant.row,
+                        plant.stats.damage()));
+            }
             plant.nextAttackTick = tick + plant.stats.attackIntervalTicks();
+            plant.attackSequence++;
         }
     }
 
@@ -262,6 +301,10 @@ public final class NetworkIZombieMatch {
             }
             if (hit != null) {
                 hit.hp = Math.max(0, hit.hp - projectile.damage);
+                if (projectile.type == PlantType.SNOW_PEA) {
+                    hit.slowedUntilTick = Math.max(
+                            hit.slowedUntilTick, tick + 4L * TICKS_PER_SECOND);
+                }
                 projectile.active = false;
             } else if (projectile.x > COLUMNS + .5) {
                 projectile.active = false;
@@ -280,7 +323,10 @@ public final class NetworkIZombieMatch {
                 continue;
             }
             zombie.state = "MOVING";
-            zombie.x -= zombie.stats.speedPerTick();
+            double speed = tick < zombie.slowedUntilTick
+                    ? zombie.stats.speedPerTick() * .5
+                    : zombie.stats.speedPerTick();
+            zombie.x -= speed;
             if (zombie.x <= .08) {
                 brains[zombie.row] = true;
                 zombie.hp = 0;
@@ -450,6 +496,8 @@ public final class NetworkIZombieMatch {
         private final PlantStats stats;
         private int hp;
         private long nextAttackTick;
+        private long attackSequence;
+        private long plantFoodSequence;
 
         private PlantUnit(
                 long id, PlantType type, int column, int row, PlantStats stats
@@ -471,6 +519,7 @@ public final class NetworkIZombieMatch {
         private double x;
         private int hp;
         private String state = "MOVING";
+        private long slowedUntilTick;
 
         private ZombieUnit(
                 long id, ZombieType type, double x, int row, ZombieStats stats

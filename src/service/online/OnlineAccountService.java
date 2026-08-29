@@ -172,10 +172,22 @@ public final class OnlineAccountService {
             if (restored != null) restored.applyTo(user);
         }
         user.applyDefaults();
-        user.getCollection().purchasePlant(PlantType.SUNFLOWER);
-        user.getCollection().purchasePlant(PlantType.PEASHOOTER);
-        user.getCollection().purchasePlant(PlantType.WALL_NUT);
+        ensureStarterPlant(user, PlantType.SUNFLOWER);
+        ensureStarterPlant(user, PlantType.PEASHOOTER);
+        ensureStarterPlant(user, PlantType.WALL_NUT);
         return user;
+    }
+
+    /**
+     * Fresh server profiles have no game-data collection yet, while returning
+     * profiles already contain these cards.  Restoration must support both
+     * cases: calling purchasePlant unconditionally made every second login fail
+     * with "Plant is already purchased" after the first profile sync.
+     */
+    private void ensureStarterPlant(User user, PlantType type) {
+        if (!user.getCollection().hasPlant(type)) {
+            user.getCollection().purchasePlant(type);
+        }
     }
 
     /** Password-free projection of every remaining persistent gameplay field. */

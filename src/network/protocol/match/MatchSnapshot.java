@@ -20,6 +20,7 @@ public record MatchSnapshot(
         int remainingSeconds,
         int plantSun,
         int zombieSun,
+        int plantFood,
         int redLineColumn,
         Map<String, Integer> plantPrices,
         Map<String, Integer> zombiePrices,
@@ -49,6 +50,7 @@ public record MatchSnapshot(
         json.addProperty("remainingSeconds", remainingSeconds);
         json.addProperty("plantSun", plantSun);
         json.addProperty("zombieSun", zombieSun);
+        json.addProperty("plantFood", plantFood);
         json.addProperty("redLineColumn", redLineColumn);
         json.add("plantPrices", pricesToJson(plantPrices));
         json.add("zombiePrices", pricesToJson(zombiePrices));
@@ -84,6 +86,7 @@ public record MatchSnapshot(
                 number(json, "remainingSeconds"),
                 number(json, "plantSun"),
                 number(json, "zombieSun"),
+                json.has("plantFood") ? number(json, "plantFood") : 0,
                 number(json, "redLineColumn"),
                 readPrices(json, "plantPrices"),
                 readPrices(json, "zombiePrices"),
@@ -109,18 +112,23 @@ public record MatchSnapshot(
     }
 
     public record PlantState(
-            long id, String type, int column, int row, int hp, int maxHp
+            long id, String type, int column, int row, int hp, int maxHp,
+            long attackSequence, long plantFoodSequence
     ) {
         JsonObject toJson() {
             JsonObject json = entityJson(id, type, row, hp, maxHp);
             json.addProperty("column", column);
+            json.addProperty("attackSequence", attackSequence);
+            json.addProperty("plantFoodSequence", plantFoodSequence);
             return json;
         }
 
         static PlantState fromJson(JsonObject json) {
             return new PlantState(longNumber(json, "id"), text(json, "type"),
                     number(json, "column"), number(json, "row"),
-                    number(json, "hp"), number(json, "maxHp"));
+                    number(json, "hp"), number(json, "maxHp"),
+                    json.has("attackSequence") ? longNumber(json, "attackSequence") : 0L,
+                    json.has("plantFoodSequence") ? longNumber(json, "plantFoodSequence") : 0L);
         }
     }
 

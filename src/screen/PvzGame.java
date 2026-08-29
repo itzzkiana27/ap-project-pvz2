@@ -44,7 +44,14 @@ public final class PvzGame extends Game {
         System.out.println(app.start().getMessage());
         attachMatchmakingListeners();
 
-        setScreen(new CheatScreen(this, app));
+        // Normal builds must honor the real authentication/menu state. The
+        // developer cheat menu used to bypass this and install a local preview
+        // user, leaving the network socket authenticated as a different user.
+        if (Boolean.getBoolean("pvz.cheatMenu")) {
+            setScreen(new CheatScreen(this, app));
+        } else {
+            goToScreenForCurrentMenu();
+        }
     }
 
     /** Routes the active model menu to its real LibGDX screen. */

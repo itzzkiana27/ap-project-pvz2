@@ -1,6 +1,7 @@
 package screen.gameplay;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.Color;
@@ -30,7 +31,8 @@ import controller.App;
 import model.Store;
 import model.enums.PlantType;
 import model.enums.ZombieType;
-import model.utility.TravelLogPage;
+import model.inGame.plant.PlantDefinition;
+import model.inGame.plant.PlantRegistry;
 import network.client.NetworkEventListener;
 import network.client.NetworkMatchClient;
 import network.protocol.match.MatchReaction;
@@ -39,9 +41,12 @@ import network.protocol.match.ReactionType;
 import network.protocol.matchmaking.MatchAssignment;
 import network.protocol.matchmaking.MatchRole;
 import pvz.skin.PvzSkin;
+import pvz.libpvz.pam.PamPlayer;
+import pvz.libpvz.textures.TextureBank;
+import screen.PamAssetQuality;
 import screen.PvzGame;
+import screen.NetworkScreen;
 import screen.TextureQuality;
-import screen.TravelLogScreen;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -54,7 +59,8 @@ import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 
 /** Shared-state battlefield for the server-authoritative two-player duel. */
-public final class NetworkIZombieScreen implements Screen {
+public final class NetworkIZombieScreen implements Screen,
+        BattlefieldSeedBank.SeedDragHandler, BattlefieldZombieSeedBank.Handler {
     private static final float WIDTH = 1280f;
     private static final float HEIGHT = 720f;
     private static final Color GOLD = new Color(1f, .80f, .10f, 1f);
@@ -66,9 +72,9 @@ public final class NetworkIZombieScreen implements Screen {
     private final MatchAssignment assignment;
     private final NetworkMatchClient network;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
-    private final Map<Long, Image> plantActors = new HashMap<>();
-    private final Map<Long, Image> zombieActors = new HashMap<>();
-    private final Map<Long, Image> projectileActors = new HashMap<>();
+    private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
+    private final Map<Long, Image> fallbackZombieActors = new HashMap<>();
+    private final Map<Long, Image> fallbackProjectileActors = new HashMap<>();
     private final Map<Integer, Image> brainActors = new HashMap<>();
     private final Map<ReactionType, Texture> reactionTextures = new HashMap<>();
     private final List<Texture> generatedTextures = new ArrayList<>();
@@ -77,9 +83,20 @@ public final class NetworkIZombieScreen implements Screen {
     private Skin skin;
     private BattlefieldLayout layout;
     private Texture whiteTexture;
+    private FileHandle pamRoot;
+    private TextureBank pamTextures;
+    private PamPlayer pamPlayer;
+    private NetworkMatchRenderWorld renderWorld;
+    private SimulationPlantActorManager plantActors;
+    private SimulationZombieActorManager zombieActors;
+    private Group plantLayer;
+    private Group zombieLayer;
+    private Group projectileLayer;
+    private Group effectLayer;
     private Group entityLayer;
     private Group boardInput;
-    private Table palette;
+    private BattlefieldSeedBank plantSeedBank;
+    private BattlefieldZombieSeedBank zombieSeedBank;
     private Label roleLabel;
     private Label timeLabel;
     private Label sunLabel;
@@ -89,6 +106,8 @@ public final class NetworkIZombieScreen implements Screen {
     private Group reactionPopup;
     private Table reactionMenu;
     private String selectedUnit;
+    private ToolMode toolMode = ToolMode.NONE;
+    private Image dragGhost;
     private MatchSnapshot snapshot;
     private boolean paletteBuilt;
     private boolean finished;
@@ -116,6 +135,8 @@ public final class NetworkIZombieScreen implements Screen {
         stage = new Stage(new FitViewport(WIDTH, HEIGHT));
         skin = PvzSkin.get();
         layout = new BattlefieldLayout(BattlefieldTheme.DARK_AGES, WIDTH, HEIGHT);
+        initializePam();
+        renderWorld = new NetworkMatchRenderWorld();
         whiteTexture = makeWhiteTexture();
         buildScene();
         attachListeners();
@@ -141,6 +162,24 @@ public final class NetworkIZombieScreen implements Screen {
         entityLayer = fullScreenGroup();
         entityLayer.setTouchable(Touchable.disabled);
         stage.addActor(entityLayer);
+        plantLayer = fullScreenGroup();
+        zombieLayer = fullScreenGroup();
+        projectileLayer = fullScreenGroup();
+        effectLayer = fullScreenGroup();
+        plantLayer.setTouchable(Touchable.disabled);
+        zombieLayer.setTouchable(Touchable.disabled);
+        projectileLayer.setTouchable(Touchable.disabled);
+        effectLayer.setTouchable(Touchable.disabled);
+        stage.addActor(plantLayer);
+        stage.addActor(zombieLayer);
+        stage.addActor(projectileLayer);
+        stage.addActor(effectLayer);
+        if (pamPlayer != null) {
+            plantActors = new SimulationPlantActorManager(
+                    plantLayer, effectLayer, layout, pamPlayer, pamTextures, pamRoot,
+                    ignored -> null, false);
+            zombieActors = new SimulationZombieActorManager(zombieLayer, layout, pamPlayer);
+        }
 
         boardInput = fullScreenGroup();
         boardInput.setTouchable(Touchable.enabled);
@@ -152,6 +191,7 @@ public final class NetworkIZombieScreen implements Screen {
         });
         stage.addActor(boardInput);
         stage.addActor(buildHud());
+        buildRoleSeedBank();
     }
 
     private Group buildGrid() {
@@ -207,11 +247,20 @@ public final class NetworkIZombieScreen implements Screen {
                 340f, 5f, 660f, 28f);
         hud.addActor(actionLabel);
 
-        palette = new Table();
-        palette.setBounds(8f, 145f, 300f, 485f);
-        palette.top().left().pad(8f);
-        hud.addActor(palette);
         hud.addActor(buildCommunicationControl());
+
+        if (assignment.role() == MatchRole.PLANTS) {
+            ImageButton shovel = new ImageButton(new TextureRegionDrawable(
+                    loadTexture("ui/gameplay/hud/shovel_button.png")));
+            shovel.setBounds(1040f, 590f, 62f, 62f);
+            shovel.addListener(toolListener(ToolMode.SHOVEL));
+            hud.addActor(shovel);
+            ImageButton food = new ImageButton(new TextureRegionDrawable(
+                    loadTexture("ui/gameplay/hud/plantfood_filled.png")));
+            food.setBounds(1110f, 590f, 62f, 62f);
+            food.addListener(toolListener(ToolMode.PLANT_FOOD));
+            hud.addActor(food);
+        }
 
         TextButton leave = new TextButton("LEAVE", skin, "purple");
         leave.setBounds(1120f, 12f, 140f, 44f);
@@ -327,44 +376,70 @@ public final class NetworkIZombieScreen implements Screen {
     }
 
     private void rebuildPalette() {
-        palette.clearChildren();
-        Map<String, Integer> prices = assignment.role() == MatchRole.PLANTS
-                ? snapshot.plantPrices() : snapshot.zombiePrices();
-        Label heading = new Label(
-                assignment.role() == MatchRole.PLANTS ? "PLANT DEFENSES" : "ZOMBIE ATTACKERS",
-                skin, "medium_outline");
-        heading.setColor(roleColor());
-        palette.add(heading).width(280f).height(38f).row();
-        for (Map.Entry<String, Integer> entry : prices.entrySet()) {
-            String type = entry.getKey();
-            TextButton button = new TextButton(
-                    readable(type) + "  " + entry.getValue(), skin, "green");
-            button.addListener(new ChangeListener() {
-                @Override
-                public void changed(ChangeEvent event, Actor actor) {
-                    if (finished) return;
-                    selectedUnit = type;
-                    actionLabel.setText("SELECTED " + readable(type)
-                            + " - CHOOSE A LEGAL TILE");
-                }
-            });
-            palette.add(button).width(280f).height(46f).padBottom(5f).row();
+        if (plantSeedBank == null && zombieSeedBank == null) {
+            buildRoleSeedBank();
         }
+        syncRoleSeedBank();
         paletteBuilt = true;
+    }
+
+    private void buildRoleSeedBank() {
+        if (snapshot == null) return;
+        if (assignment.role() == MatchRole.PLANTS) {
+            List<PlantDefinition> definitions = snapshot.plantPrices().keySet().stream()
+                    .map(this::parsePlant)
+                    .filter(java.util.Objects::nonNull)
+                    .map(type -> PlantRegistry.getDefault().findByType(type))
+                    .filter(java.util.Objects::nonNull)
+                    .toList();
+            plantSeedBank = new BattlefieldSeedBank(
+                    skin, loadTexture("ui/collection/ready.png"),
+                    loadTexture("ui/collection/selected.png"), whiteTexture,
+                    type -> loadTexture(PlantIconCatalog.assetPath(type)),
+                    definitions, this);
+            stage.addActor(plantSeedBank.actor());
+        } else {
+            zombieSeedBank = new BattlefieldZombieSeedBank(
+                    whiteTexture, loadTexture("ui/collection/ready.png"),
+                    loadTexture("ui/collection/selected.png"), skin,
+                    type -> loadTexture(zombieIconAsset(type)), this);
+            stage.addActor(zombieSeedBank.actor());
+        }
+        syncRoleSeedBank();
+    }
+
+    private void syncRoleSeedBank() {
+        if (snapshot == null) return;
+        if (plantSeedBank != null) {
+            plantSeedBank.sync(snapshot.plantSun(), ignored -> false,
+                    ignored -> 0d, ignored -> false);
+        }
+        if (zombieSeedBank != null) {
+            Map<ZombieType, Integer> prices = new LinkedHashMap<>();
+            snapshot.zombiePrices().forEach((key, value) -> {
+                ZombieType type = ZombieType.fromToken(key);
+                if (type != null) prices.put(type, value);
+            });
+            zombieSeedBank.sync(prices, snapshot.zombieSun(), parseZombie(selectedUnit));
+        }
     }
 
     private void handleBoardClick(float x, float y) {
         if (finished || snapshot == null || !"RUNNING".equals(snapshot.status())) {
             return;
         }
-        if (selectedUnit == null) {
-            actionLabel.setText("SELECT A UNIT FIRST");
-            return;
-        }
         int[] cell = layout.screenToCell(x, y);
         if (cell[0] < 0) return;
         int row = cell[0];
         int column = cell[1];
+        if (toolMode != ToolMode.NONE) {
+            submitTool(column, row);
+            return;
+        }
+        if (selectedUnit == null) {
+            actionLabel.setText("SELECT A UNIT FIRST");
+            return;
+        }
         var request = assignment.role() == MatchRole.PLANTS
                 ? network.placePlant(assignment.matchId(), selectedUnit, column, row)
                 : network.placeZombie(assignment.matchId(), selectedUnit, column, row);
@@ -378,6 +453,128 @@ public final class NetworkIZombieScreen implements Screen {
                 applySnapshot(updated);
             }
         }));
+    }
+
+    private ChangeListener toolListener(ToolMode mode) {
+        return new ChangeListener() {
+            @Override public void changed(ChangeEvent event, Actor actor) {
+                toolMode = toolMode == mode ? ToolMode.NONE : mode;
+                selectedUnit = null;
+                actionLabel.setText(toolMode == ToolMode.NONE ? "TOOL CANCELLED"
+                        : mode == ToolMode.SHOVEL
+                        ? "SHOVEL SELECTED - CHOOSE A PLANT"
+                        : "PLANT FOOD SELECTED (" + snapshot.plantFood()
+                        + ") - CHOOSE A PLANT");
+            }
+        };
+    }
+
+    private void submitTool(int column, int row) {
+        var request = toolMode == ToolMode.SHOVEL
+                ? network.shovelPlant(assignment.matchId(), column, row)
+                : network.usePlantFood(assignment.matchId(), column, row);
+        request.whenComplete((updated, failure) -> post(() -> {
+            if (failure != null) {
+                actionLabel.setText(message(failure).toUpperCase(Locale.ROOT));
+                return;
+            }
+            toolMode = ToolMode.NONE;
+            actionLabel.setText("ACTION APPLIED");
+            applySnapshot(updated);
+        }));
+    }
+
+    @Override public boolean onDragStart(PlantType type) {
+        if (!canAct() || assignment.role() != MatchRole.PLANTS) return false;
+        selectedUnit = type.name();
+        createDragGhost(PlantIconCatalog.assetPath(type));
+        return true;
+    }
+
+    @Override public void onDragMove(PlantType type, float stageX, float stageY) {
+        moveDragGhost(stageX, stageY);
+    }
+
+    @Override public void onDragEnd(PlantType type, float stageX, float stageY) {
+        finishDrag(type.name(), stageX, stageY);
+    }
+
+    @Override public void select(ZombieType type) {
+        if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return;
+        selectedUnit = type.name();
+        actionLabel.setText("SELECTED " + readable(type.name()) + " - CHOOSE A TILE");
+        syncRoleSeedBank();
+    }
+
+    @Override public boolean dragStart(ZombieType type) {
+        if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return false;
+        selectedUnit = type.name();
+        createDragGhost(zombieIconAsset(type));
+        return true;
+    }
+
+    @Override public void dragMove(ZombieType type, float stageX, float stageY) {
+        moveDragGhost(stageX, stageY);
+    }
+
+    @Override public void dragEnd(ZombieType type, float stageX, float stageY) {
+        finishDrag(type.name(), stageX, stageY);
+    }
+
+    private boolean canAct() {
+        return !finished && snapshot != null && "RUNNING".equals(snapshot.status());
+    }
+
+    private void createDragGhost(String asset) {
+        removeDragGhost();
+        dragGhost = image(asset, roleColor());
+        dragGhost.setTouchable(Touchable.disabled);
+        dragGhost.getColor().a = .72f;
+        dragGhost.setSize(100f, 100f);
+        stage.addActor(dragGhost);
+    }
+
+    private void moveDragGhost(float stageX, float stageY) {
+        if (dragGhost != null) dragGhost.setPosition(stageX - 50f, stageY - 50f);
+    }
+
+    private void finishDrag(String type, float stageX, float stageY) {
+        removeDragGhost();
+        selectedUnit = type;
+        int[] cell = layout.screenToCell(stageX, stageY);
+        if (cell[0] >= 0) handleBoardClick(stageX, stageY);
+    }
+
+    private void removeDragGhost() {
+        if (dragGhost != null) dragGhost.remove();
+        dragGhost = null;
+    }
+
+    private PlantType parsePlant(String token) {
+        try { return PlantType.fromCanonicalName(token); }
+        catch (IllegalArgumentException ignored) { return null; }
+    }
+
+    private ZombieType parseZombie(String token) {
+        return token == null ? null : ZombieType.fromToken(token);
+    }
+
+    private String zombieIconAsset(ZombieType type) {
+        String file = switch (type) {
+            case NORMAL -> "normal";
+            case CONEHEAD -> "conehead";
+            case BUCKETHEAD -> "buckethead";
+            case IMP -> "imp";
+            case PROSPECTOR -> "prospector";
+            case NEWSPAPER_ZOMBIE, NEWSPAPER -> "newspaper_zombie";
+            case EXPLORER -> "explorer";
+            case KNIGHT -> "knight";
+            case ALL_STAR -> "all_star";
+            case PARASOL_ZOMBIE -> "PARASOL_ZOMBIE";
+            case WIZARD -> "wizard";
+            default -> type.name().toLowerCase(Locale.ROOT);
+        };
+        return "ui/collection/zombies/" + file + ".png";
     }
 
     private void attachListeners() {
@@ -542,6 +739,7 @@ public final class NetworkIZombieScreen implements Screen {
         int sun = assignment.role() == MatchRole.PLANTS
                 ? value.plantSun() : value.zombieSun();
         sunLabel.setText("SUN  " + sun);
+        syncRoleSeedBank();
         long eaten = value.brains().stream().filter(MatchSnapshot.BrainState::eaten).count();
         brainLabel.setText("BRAINS  " + eaten + "/" + value.brains().size());
         statusLabel.setText(switch (value.status()) {
@@ -551,8 +749,16 @@ public final class NetworkIZombieScreen implements Screen {
             default -> value.status();
         });
         syncBrains(value);
-        syncPlants(value);
-        syncZombies(value);
+        var visualWorld = renderWorld.apply(value);
+        if (plantActors != null) {
+            plantActors.sync(visualWorld);
+        }
+        if (zombieActors != null) {
+            clearImages(fallbackZombieActors);
+            zombieActors.sync(visualWorld);
+        } else {
+            syncFallbackZombies(value);
+        }
         syncProjectiles(value);
         if ("FINISHED".equals(value.status())) {
             finished = true;
@@ -586,33 +792,46 @@ public final class NetworkIZombieScreen implements Screen {
         }
     }
 
-    private void syncPlants(MatchSnapshot value) {
-        Set<Long> live = value.plants().stream()
-                .map(MatchSnapshot.PlantState::id).collect(Collectors.toSet());
-        removeMissing(plantActors, live);
-        for (MatchSnapshot.PlantState plant : value.plants()) {
-            Image actor = plantActors.computeIfAbsent(plant.id(), ignored -> {
-                Image created = image(plantAsset(plant.type()), PLANT_GREEN);
-                created.setTouchable(Touchable.disabled);
-                entityLayer.addActor(created);
+    private void syncProjectiles(MatchSnapshot value) {
+        Set<Long> live = value.projectiles().stream()
+                .map(MatchSnapshot.ProjectileState::id).collect(Collectors.toSet());
+        if (pamPlayer == null || pamTextures == null) {
+            clearProjectilePams();
+            syncFallbackProjectiles(value);
+            return;
+        }
+        clearImages(fallbackProjectileActors);
+        for (Long id : new ArrayList<>(projectileActors.keySet())) {
+            if (!live.contains(id)) projectileActors.remove(id).remove();
+        }
+        Rectangle board = layout.boardBounds();
+        for (MatchSnapshot.ProjectileState projectile : value.projectiles()) {
+            ProjectileVisualActor actor = projectileActors.computeIfAbsent(
+                    projectile.id(), ignored -> {
+                ProjectileVisualActor created = new ProjectileVisualActor(pamPlayer, pamTextures);
+                PlantType type = parsePlant(projectile.type());
+                created.updateStyle(ProjectileAssetCatalog.forPlantType(type));
+                created.setExternallyDriven(true);
+                projectileLayer.addActor(created);
                 return created;
             });
-            Rectangle cell = layout.cellBounds(plant.row(), plant.column());
-            actor.setBounds(cell.x + cell.width * .08f, cell.y + cell.height * .04f,
-                    cell.width * .84f, cell.height * .92f);
+            Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
+            float x = board.x + (float) projectile.x() * layout.cellWidth();
+            float size = layout.cellWidth() * actor.getProjectileSizeTiles();
+            actor.setTarget(x, rowCell.y + rowCell.height * .52f, size);
         }
     }
 
-    private void syncZombies(MatchSnapshot value) {
+    private void syncFallbackZombies(MatchSnapshot value) {
         Set<Long> live = value.zombies().stream()
                 .map(MatchSnapshot.ZombieState::id).collect(Collectors.toSet());
-        removeMissing(zombieActors, live);
+        removeMissingImages(fallbackZombieActors, live);
         Rectangle board = layout.boardBounds();
         for (MatchSnapshot.ZombieState zombie : value.zombies()) {
-            Image actor = zombieActors.computeIfAbsent(zombie.id(), ignored -> {
+            Image actor = fallbackZombieActors.computeIfAbsent(zombie.id(), ignored -> {
                 Image created = image(zombieAsset(zombie.type()), ZOMBIE_PURPLE);
                 created.setTouchable(Touchable.disabled);
-                entityLayer.addActor(created);
+                zombieLayer.addActor(created);
                 return created;
             });
             Rectangle rowCell = layout.cellBounds(zombie.row(), 0);
@@ -623,18 +842,18 @@ public final class NetworkIZombieScreen implements Screen {
         }
     }
 
-    private void syncProjectiles(MatchSnapshot value) {
+    private void syncFallbackProjectiles(MatchSnapshot value) {
         Set<Long> live = value.projectiles().stream()
                 .map(MatchSnapshot.ProjectileState::id).collect(Collectors.toSet());
-        removeMissing(projectileActors, live);
+        removeMissingImages(fallbackProjectileActors, live);
         Rectangle board = layout.boardBounds();
         for (MatchSnapshot.ProjectileState projectile : value.projectiles()) {
-            Image actor = projectileActors.computeIfAbsent(projectile.id(), ignored -> {
+            Image actor = fallbackProjectileActors.computeIfAbsent(
+                    projectile.id(), ignored -> {
                 Image created = new Image(whiteTexture);
-                created.setColor(projectile.type().contains("SNOW")
-                        ? Color.CYAN : GOLD);
+                created.setColor(projectile.type().contains("SNOW") ? Color.CYAN : GOLD);
                 created.setTouchable(Touchable.disabled);
-                entityLayer.addActor(created);
+                projectileLayer.addActor(created);
                 return created;
             });
             Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
@@ -643,10 +862,20 @@ public final class NetworkIZombieScreen implements Screen {
         }
     }
 
-    private static <K> void removeMissing(Map<K, Image> actors, Set<K> live) {
-        for (K id : new ArrayList<>(actors.keySet())) {
+    private static void removeMissingImages(Map<Long, Image> actors, Set<Long> live) {
+        for (Long id : new ArrayList<>(actors.keySet())) {
             if (!live.contains(id)) actors.remove(id).remove();
         }
+    }
+
+    private static void clearImages(Map<Long, Image> actors) {
+        for (Image actor : actors.values()) actor.remove();
+        actors.clear();
+    }
+
+    private void clearProjectilePams() {
+        for (ProjectileVisualActor actor : projectileActors.values()) actor.remove();
+        projectileActors.clear();
     }
 
     private String outcomeText(MatchSnapshot value) {
@@ -662,7 +891,8 @@ public final class NetworkIZombieScreen implements Screen {
         }
         Store.setActiveNetworkMatch(null);
         detachListeners();
-        game.setScreen(new TravelLogScreen(game, app, TravelLogPage.MINIGAME));
+        Store.setCurrentMenu(model.enums.MenuName.NETWORK);
+        game.setScreen(new NetworkScreen(game, app));
         dispose();
     }
 
@@ -694,14 +924,6 @@ public final class NetworkIZombieScreen implements Screen {
             return texture;
         } catch (RuntimeException exception) {
             textures.put(path, null);
-            return null;
-        }
-    }
-
-    private String plantAsset(String token) {
-        try {
-            return PlantIconCatalog.assetPath(PlantType.valueOf(token));
-        } catch (IllegalArgumentException exception) {
             return null;
         }
     }
@@ -750,6 +972,24 @@ public final class NetworkIZombieScreen implements Screen {
         return texture;
     }
 
+    private void initializePam() {
+        try {
+            FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) assets = Gdx.files.local("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) assets = Gdx.files.internal("pvz-assets");
+            if (!assets.exists()) assets = Gdx.files.local("pvz-assets");
+            if (!assets.exists()) return;
+            pamRoot = assets;
+            pamTextures = new TextureBank(PamAssetQuality.bestResolution(assets), assets);
+            pamPlayer = new PamPlayer(pamTextures, assets);
+        } catch (RuntimeException exception) {
+            pamRoot = null;
+            pamTextures = null;
+            pamPlayer = null;
+            Gdx.app.error("NetworkIZombieScreen", "Could not initialize PAM assets", exception);
+        }
+    }
+
     private void post(Runnable runnable) {
         Gdx.app.postRunnable(() -> {
             if (!disposed) runnable.run();
@@ -769,6 +1009,8 @@ public final class NetworkIZombieScreen implements Screen {
     private static String readable(String token) {
         return token == null ? "" : token.replace('_', ' ');
     }
+
+    private enum ToolMode { NONE, SHOVEL, PLANT_FOOD }
 
     private void detachListeners() {
         if (stateListener != null) {

@@ -77,7 +77,7 @@ public final class LoginScreen implements Screen {
                     loginButton.setDisabled(false);
                     loginButton.setText("Login");
                     if (failure != null) {
-                        toast.showError("Could not contact the account server.");
+                        toast.showError(networkErrorMessage(failure));
                     } else if (result.getStatus()) {
                         game.goToScreenForCurrentMenu();
                     } else {
@@ -106,6 +106,19 @@ public final class LoginScreen implements Screen {
             }
         });
         root.add(goToRegisterButton).colspan(2).padTop(10);
+    }
+
+    private static String networkErrorMessage(Throwable failure) {
+        Throwable cause = failure;
+        while ((cause instanceof java.util.concurrent.CompletionException
+                || cause instanceof java.util.concurrent.ExecutionException)
+                && cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        String message = cause == null ? null : cause.getMessage();
+        return message == null || message.isBlank()
+                ? "Could not contact the account server."
+                : message;
     }
 
     /** Modal, 3-step recovery: forgetPassword -> answer -> newPassword, all in one dialog. */

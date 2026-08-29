@@ -115,13 +115,6 @@ public final class AccountRequestHandlers {
         String username = string(request.getPayload(), "username");
         String passwordHash = string(request.getPayload(), "passwordHash");
         String currentUsername = client.getAuthenticatedUsername();
-        if (currentUsername != null && !currentUsername.equals(username)) {
-            return NetworkMessage.errorResponse(
-                    request,
-                    ProtocolErrorCode.INVALID_MESSAGE,
-                    "Log out before signing in as another user."
-            );
-        }
         if (username.isBlank() || !SHA_256.matcher(passwordHash).matches()) {
             return NetworkMessage.errorResponse(
                     request,
@@ -137,6 +130,14 @@ public final class AccountRequestHandlers {
                     ProtocolErrorCode.INVALID_CREDENTIALS,
                     "Wrong username or password."
             );
+        }
+
+        // A login with valid credentials is allowed to replace an existing
+        // identity on this socket. This also closes the small UI race where the
+        // user reaches Login before the asynchronous LOGOUT response returns.
+        if (currentUsername != null && !currentUsername.equals(username)) {
+            authenticationCleared.accept(currentUsername);
+            client.clearAuthentication();
         }
 
         String authToken = newAuthToken();

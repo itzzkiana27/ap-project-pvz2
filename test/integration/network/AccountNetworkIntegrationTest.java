@@ -1,6 +1,9 @@
 package integration.network;
 
 import com.google.gson.JsonObject;
+import model.Store;
+import model.enums.PlantType;
+import model.user.User;
 import network.client.AccountClient;
 import network.client.ClientConfig;
 import network.client.GameClient;
@@ -11,6 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import server.GameServer;
 import server.ServerConfig;
+import service.Sha256PasswordService;
+import service.online.OnlineAccountService;
 
 import java.nio.file.Path;
 import java.util.concurrent.CompletionException;
@@ -19,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AccountNetworkIntegrationTest {
     private static final String PASSWORD_HASH = "a".repeat(64);
@@ -123,6 +129,78 @@ class AccountNetworkIntegrationTest {
         }
     }
 
+    @Test
+    void validLoginCanSwitchUsersEvenIfLogoutResponseWasStillInFlight() throws Exception {
+        Path accountFile = temporaryDirectory.resolve("switch-accounts.json");
+        try (GameServer server = new GameServer(new ServerConfig(
+                "127.0.0.1", 0, 8, accountFile))) {
+            server.start();
+            try (GameClient transport = clientFor(server)) {
+                AccountClient accounts = new AccountClient(transport);
+                registerAs(accounts, "first", "First");
+                registerAs(accounts, "second", "Second");
+
+                assertEquals("first", accounts.login("first", PASSWORD_HASH)
+                        .get(3, TimeUnit.SECONDS).getUsername());
+                assertEquals("second", accounts.login("second", PASSWORD_HASH)
+                        .get(3, TimeUnit.SECONDS).getUsername());
+                assertEquals("second", accounts.getProfile()
+                        .get(3, TimeUnit.SECONDS).getUsername());
+            }
+        }
+    }
+
+    @Test
+    void savedStarterCollectionCanBeRestoredAfterServerRestart() throws Exception {
+        Path accountFile = temporaryDirectory.resolve("restored-game-data.json");
+        Sha256PasswordService passwords = new Sha256PasswordService();
+        String rawPassword = "StrongPassword1!";
+
+        try (GameServer server = new GameServer(new ServerConfig(
+                "127.0.0.1", 0, 8, accountFile))) {
+            server.start();
+            try (GameClient transport = clientFor(server)) {
+                AccountClient accounts = new AccountClient(transport);
+                accounts.register(
+                        "returning-player",
+                        passwords.store(rawPassword),
+                        "Returning Player",
+                        "returning@example.com",
+                        "male",
+                        "First teacher?",
+                        "c".repeat(64)
+                ).get(3, TimeUnit.SECONDS);
+
+                OnlineAccountService online = new OnlineAccountService(
+                        accounts, passwords);
+                assertTrue(online.login("returning-player", rawPassword, false)
+                        .get(3, TimeUnit.SECONDS).getStatus());
+                online.sync(Store.getLoggedInUser()).get(3, TimeUnit.SECONDS);
+            }
+        }
+
+        Store.setUsers(new java.util.ArrayList<>());
+        Store.setLoggedInUser(null);
+        try (GameServer restarted = new GameServer(new ServerConfig(
+                "127.0.0.1", 0, 8, accountFile))) {
+            restarted.start();
+            try (GameClient transport = clientFor(restarted)) {
+                OnlineAccountService online = new OnlineAccountService(
+                        new AccountClient(transport), passwords);
+                assertTrue(online.login("returning-player", rawPassword, false)
+                        .get(3, TimeUnit.SECONDS).getStatus());
+                User restored = Store.getLoggedInUser();
+                assertNotNull(restored);
+                assertTrue(restored.getCollection().hasPlant(PlantType.SUNFLOWER));
+                assertTrue(restored.getCollection().hasPlant(PlantType.PEASHOOTER));
+                assertTrue(restored.getCollection().hasPlant(PlantType.WALL_NUT));
+            }
+        } finally {
+            Store.setUsers(new java.util.ArrayList<>());
+            Store.setLoggedInUser(null);
+        }
+    }
+
     private GameClient clientFor(GameServer server) {
         return new GameClient(new ClientConfig(
                 "127.0.0.1", server.getPort(), 2_000, 2_000, "account-test"));
@@ -134,6 +212,18 @@ class AccountNetworkIntegrationTest {
                 PASSWORD_HASH,
                 "Amirreza",
                 "amir@example.com",
+                "male",
+                "First teacher?",
+                "c".repeat(64)
+        ).join();
+    }
+
+    private void registerAs(AccountClient accounts, String username, String nickname) {
+        accounts.register(
+                username,
+                PASSWORD_HASH,
+                nickname,
+                username + "@example.com",
                 "male",
                 "First teacher?",
                 "c".repeat(64)
