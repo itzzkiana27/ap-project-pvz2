@@ -674,6 +674,22 @@ public final class ScoredGameBoardScreen implements Screen {
         if (hoverHighlight != null) {
             hoverHighlight.setVisible(false);
         }
+        submitScoredGameResult();
+    }
+
+    private void submitScoredGameResult() {
+        ScoredGameBoardSnapshot snapshot = currentSnapshot();
+        if (snapshot == null || app.getAccountClient() == null
+                || !app.getAccountClient().hasSessionCredentials()) {
+            return; // offline / not logged in to the server — nothing to submit
+        }
+        int score = snapshot.miowPoints();
+        app.getAccountClient().submitScoredGameResult(score)
+                .whenComplete((profile, failure) -> Gdx.app.postRunnable(() -> {
+                    if (failure != null) {
+                        showAction("COULD NOT SAVE SCORE TO SERVER");
+                    }
+                }));
     }
 
     private void advanceSimulation(float delta) {
@@ -1155,24 +1171,6 @@ public final class ScoredGameBoardScreen implements Screen {
         float[] bounds = scaledBounds(cell, PLANT_ANIMATION_SCALE);
         effect.setBounds(bounds[0], bounds[1], bounds[2], bounds[3]);
         entityLayer.addActor(effect);
-    }
-
-    private void spawnPlantFoodEffect(int row, int column) {
-        if (pamPlayer == null || entityLayer == null) {
-            return;
-        }
-        Rectangle cell = layout.cellBounds(row, column);
-        float width = cell.width * 1.28f;
-        float height = cell.height * 1.42f;
-        PamTransientEffectActor effect = new PamTransientEffectActor(
-                pamPlayer, "768/INITIAL/EFFECTS/PLANTFOOD_FX/PLANTFOOD_FX.PAM",
-                "plantfood", 0.43f, 0f, 3f, 2.5f);
-        effect.setBounds(
-                cell.x + (cell.width - width) * 0.5f,
-                cell.y + (cell.height - height) * 0.5f,
-                width, height);
-        entityLayer.addActor(effect);
-        effect.toBack();
     }
 
     private String plantIdleClip(PlantType type) {

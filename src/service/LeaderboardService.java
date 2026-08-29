@@ -107,7 +107,6 @@ public final class LeaderboardService {
         );
     }
 
-    /** Builds the same view from authoritative server account snapshots. */
     public Leaderboard getLeaderboardFromProfiles(
             List<AccountProfile> profiles,
             LeaderboardColumn column,
@@ -128,14 +127,14 @@ public final class LeaderboardService {
                         profile.getCompletedMiniGames(),
                         profile.getCompletedDailyQuests(),
                         profile.getCompletedNonDailyQuests(),
-                        profile.getHighestMewPoint()
+                        profile.getHighestMewPoint(),
+                        profile.isScoredGamePlayed()
                 ));
             }
         }
         entries.sort(comparator(resolvedColumn, resolvedDirection));
         return new Leaderboard(entries, resolvedColumn, resolvedDirection);
     }
-
     /**
      * Creates the comparator for the selected
      * leaderboard column.
@@ -171,13 +170,25 @@ public final class LeaderboardService {
          * column.
          */
         if (column == LeaderboardColumn.USERNAME) {
+            return direction == SortDirection.DESCENDING ? username.reversed() : username;
+        }
+        /*
+         * HIGHEST_SCORE is special like USERNAME: a user who has never played
+         * the networked Scoring Game must always sort below everyone who has,
+         * regardless of ascending/descending — never mixed in based on the
+         * numeric value 0.
+         */
+        if (column == LeaderboardColumn.HIGHEST_SCORE) {
+            Comparator<LeaderboardEntry> playedFirst = Comparator.comparing(
+                    (LeaderboardEntry entry) -> entry.isScoredGamePlayed() ? 0 : 1);
 
+            Comparator<LeaderboardEntry> byScore =
+                    Comparator.comparingInt(LeaderboardEntry::getHighestScore);
             if (direction == SortDirection.DESCENDING) {
-
-                return username.reversed();
+                byScore = byScore.reversed();
             }
 
-            return username;
+            return playedFirst.thenComparing(byScore).thenComparing(username);
         }
 
         /*

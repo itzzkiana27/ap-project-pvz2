@@ -11,10 +11,11 @@ public final class LeaderboardEntry {
     private final int completedDailyQuests;
     private final int completedNonDailyQuests;
     private final int highestScore;
+    private final boolean scoredGamePlayed;
 
     /** Retains source compatibility with the original empty model stub. */
     public LeaderboardEntry() {
-        this("", 0, 0, 0, 0, 0, 0);
+        this("", 0, 0, 0, 0, 0, 0, false);
     }
 
     public LeaderboardEntry(User user) {
@@ -25,7 +26,8 @@ public final class LeaderboardEntry {
                 user.getCompletedMiniGames(),
                 user.getCompletedDailyQuests(),
                 user.getCompletedNonDailyQuests(),
-                user.getHighestMewPoint()
+                user.getHighestMewPoint(),
+                user.getHighestMewPoint() > 0 // local-only fallback; see note below
         );
     }
 
@@ -36,7 +38,8 @@ public final class LeaderboardEntry {
             int completedMinigames,
             int completedDailyQuests,
             int completedNonDailyQuests,
-            int highestScore
+            int highestScore,
+            boolean scoredGamePlayed
     ) {
         this.username = username == null ? "" : username;
         this.latestCompletedChapter = nonNegative(latestCompletedChapter);
@@ -45,6 +48,7 @@ public final class LeaderboardEntry {
         this.completedDailyQuests = nonNegative(completedDailyQuests);
         this.completedNonDailyQuests = nonNegative(completedNonDailyQuests);
         this.highestScore = nonNegative(highestScore);
+        this.scoredGamePlayed = scoredGamePlayed;
     }
 
     public static LeaderboardEntry fromUser(User user) {
@@ -82,6 +86,10 @@ public final class LeaderboardEntry {
 
     public int getHighestScore() {
         return highestScore;
+    }
+
+    public boolean isScoredGamePlayed() {
+        return scoredGamePlayed;
     }
 
     /** Human-readable progress cell; zero means no adventure level completed yet. */

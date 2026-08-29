@@ -147,6 +147,30 @@ public final class ServerAccountStore {
         }
     }
 
+    public UpdateStatus submitScoredGameResult(String username, int score) {
+        if (score < 0) {
+            throw new IllegalArgumentException("Scored-game result cannot be negative.");
+        }
+        lock.writeLock().lock();
+        try {
+            ServerAccountRecord previous = accounts.get(username);
+            if (previous == null) {
+                return UpdateStatus.ACCOUNT_NOT_FOUND;
+            }
+            ServerAccountRecord updated = previous.withScoredGameResult(score);
+            accounts.put(username, updated);
+            try {
+                saveLocked();
+            } catch (RuntimeException exception) {
+                accounts.put(username, previous);
+                throw exception;
+            }
+            return UpdateStatus.SUCCESS;
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
     public int size() {
         lock.readLock().lock();
         try {

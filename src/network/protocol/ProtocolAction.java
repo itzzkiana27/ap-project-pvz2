@@ -30,6 +30,7 @@ public final class ProtocolAction {
     public static final String MATCH_REACTION = "MATCH_REACTION";
     public static final String PROTOCOL_ERROR = "PROTOCOL_ERROR";
     public static final String SERVER_SHUTDOWN = "SERVER_SHUTDOWN";
+    public static final String SUBMIT_SCORED_GAME_RESULT = "SUBMIT_SCORED_GAME_RESULT";
 
     private ProtocolAction() {
     }

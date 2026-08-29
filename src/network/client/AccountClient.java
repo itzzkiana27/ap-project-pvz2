@@ -186,4 +186,11 @@ public final class AccountClient {
         return AccountProfile.fromJson(
                 response.getPayload().getAsJsonObject("profile"));
     }
+
+    public CompletableFuture<AccountProfile> submitScoredGameResult(int score) {
+        JsonObject payload = new JsonObject();
+        payload.addProperty("score", score);
+        return authenticatedRequest(ProtocolAction.SUBMIT_SCORED_GAME_RESULT, payload)
+                .thenApply(this::profile);
+    }
 }

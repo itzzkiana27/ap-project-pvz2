@@ -21,6 +21,7 @@ final class ServerAccountRecord {
     private int coins;
     private int gems;
     private int highestMewPoint;
+    private boolean scoredGamePlayed;
     private int completedLevelCount;
     private int latestCompletedChapter;
     private int latestCompletedLevel;
@@ -85,14 +86,11 @@ final class ServerAccountRecord {
                 completedNonDailyQuests,
                 completedMiniGames,
                 plantFood,
-                gameData
-        );
+                scoredGamePlayed,
+                gameData);
     }
 
-    ServerAccountRecord withProfile(
-            AccountProfile profile,
-            String updatedPasswordHash
-    ) {
+    ServerAccountRecord withProfile(AccountProfile profile, String updatedPasswordHash) {
         ServerAccountRecord updated = new ServerAccountRecord(
                 profile.getUsername(),
                 updatedPasswordHash,
@@ -100,13 +98,13 @@ final class ServerAccountRecord {
                 profile.getEmail(),
                 profile.getGender(),
                 securityQuestion,
-                securityAnswerHash
-        );
+                securityAnswerHash);
         updated.progress = profile.getProgress();
         updated.gamesPlayed = profile.getGamesPlayed();
         updated.coins = profile.getCoins();
         updated.gems = profile.getGems();
-        updated.highestMewPoint = profile.getHighestMewPoint();
+        updated.highestMewPoint = this.highestMewPoint;
+        updated.scoredGamePlayed = this.scoredGamePlayed;
         updated.completedLevelCount = profile.getCompletedLevelCount();
         updated.latestCompletedChapter = profile.getLatestCompletedChapter();
         updated.latestCompletedLevel = profile.getLatestCompletedLevel();
@@ -115,6 +113,28 @@ final class ServerAccountRecord {
         updated.completedMiniGames = profile.getCompletedMiniGames();
         updated.plantFood = profile.getPlantFood();
         updated.gameData = profile.getGameData();
+        return updated;
+    }
+
+    /** Called only by SUBMIT_SCORED_GAME_RESULT. The stored score only ever moves upward. */
+    ServerAccountRecord withScoredGameResult(int newScore) {
+        ServerAccountRecord updated = new ServerAccountRecord(
+                username, passwordHash, nickname, email, gender,
+                securityQuestion, securityAnswerHash);
+        updated.progress = progress;
+        updated.gamesPlayed = gamesPlayed;
+        updated.coins = coins;
+        updated.gems = gems;
+        updated.completedLevelCount = completedLevelCount;
+        updated.latestCompletedChapter = latestCompletedChapter;
+        updated.latestCompletedLevel = latestCompletedLevel;
+        updated.completedDailyQuests = completedDailyQuests;
+        updated.completedNonDailyQuests = completedNonDailyQuests;
+        updated.completedMiniGames = completedMiniGames;
+        updated.plantFood = plantFood;
+        updated.gameData = gameData;
+        updated.scoredGamePlayed = true;
+        updated.highestMewPoint = Math.max(this.highestMewPoint, newScore);
         return updated;
     }
 }

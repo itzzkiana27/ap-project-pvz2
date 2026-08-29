@@ -655,9 +655,9 @@ public final class LeaderboardScreen implements Screen {
 
         Label score =
                 valueLabel(
-                        String.valueOf(
-                                entry.getHighestScore()
-                        ),
+                        entry.isScoredGamePlayed()
+                                ? String.valueOf(entry.getHighestScore())
+                                : "-",
                         GOLD
                 );
 

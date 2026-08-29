@@ -13,6 +13,7 @@ public final class AccountProfile {
     private final int coins;
     private final int gems;
     private final int highestMewPoint;
+    private final boolean scoredGamePlayed;
     private final int completedLevelCount;
     private final int latestCompletedChapter;
     private final int latestCompletedLevel;
@@ -22,53 +23,40 @@ public final class AccountProfile {
     private final int plantFood;
     private final JsonObject gameData;
 
-    @SuppressWarnings("PMD.ExcessiveParameterList")
+
     public AccountProfile(
-            String username,
-            String nickname,
-            String email,
-            String gender,
-            int progress,
-            int gamesPlayed,
-            int coins,
-            int gems,
-            int highestMewPoint,
-            int completedLevelCount,
-            int latestCompletedChapter,
-            int latestCompletedLevel,
-            int completedDailyQuests,
-            int completedNonDailyQuests,
-            int completedMiniGames,
+            String username, String nickname, String email, String gender,
+            int progress, int gamesPlayed, int coins, int gems, int highestMewPoint,
+            int completedLevelCount, int latestCompletedChapter, int latestCompletedLevel,
+            int completedDailyQuests, int completedNonDailyQuests, int completedMiniGames,
             int plantFood
     ) {
-        this(
-                username, nickname, email, gender, progress, gamesPlayed,
-                coins, gems, highestMewPoint, completedLevelCount,
-                latestCompletedChapter, latestCompletedLevel,
-                completedDailyQuests, completedNonDailyQuests,
-                completedMiniGames, plantFood, new JsonObject()
-        );
+        this(username, nickname, email, gender, progress, gamesPlayed, coins, gems,
+                highestMewPoint, completedLevelCount, latestCompletedChapter, latestCompletedLevel,
+                completedDailyQuests, completedNonDailyQuests, completedMiniGames, plantFood,
+                new JsonObject());
+    }
+
+    public AccountProfile(
+            String username, String nickname, String email, String gender,
+            int progress, int gamesPlayed, int coins, int gems, int highestMewPoint,
+            int completedLevelCount, int latestCompletedChapter, int latestCompletedLevel,
+            int completedDailyQuests, int completedNonDailyQuests, int completedMiniGames,
+            int plantFood, JsonObject gameData
+    ) {
+        this(username, nickname, email, gender, progress, gamesPlayed, coins, gems,
+                highestMewPoint, completedLevelCount, latestCompletedChapter, latestCompletedLevel,
+                completedDailyQuests, completedNonDailyQuests, completedMiniGames, plantFood,
+                false, gameData);
     }
 
     @SuppressWarnings("PMD.ExcessiveParameterList")
     public AccountProfile(
-            String username,
-            String nickname,
-            String email,
-            String gender,
-            int progress,
-            int gamesPlayed,
-            int coins,
-            int gems,
-            int highestMewPoint,
-            int completedLevelCount,
-            int latestCompletedChapter,
-            int latestCompletedLevel,
-            int completedDailyQuests,
-            int completedNonDailyQuests,
-            int completedMiniGames,
-            int plantFood,
-            JsonObject gameData
+            String username, String nickname, String email, String gender,
+            int progress, int gamesPlayed, int coins, int gems, int highestMewPoint,
+            int completedLevelCount, int latestCompletedChapter, int latestCompletedLevel,
+            int completedDailyQuests, int completedNonDailyQuests, int completedMiniGames,
+            int plantFood, boolean scoredGamePlayed, JsonObject gameData
     ) {
         this.username = safe(username);
         this.nickname = safe(nickname);
@@ -86,9 +74,9 @@ public final class AccountProfile {
         this.completedNonDailyQuests = nonNegative(completedNonDailyQuests);
         this.completedMiniGames = nonNegative(completedMiniGames);
         this.plantFood = nonNegative(plantFood);
+        this.scoredGamePlayed = scoredGamePlayed;
         this.gameData = gameData == null ? new JsonObject() : gameData.deepCopy();
     }
-
     public static AccountProfile fromJson(JsonObject json) {
         if (json == null) {
             throw new IllegalArgumentException("Account profile JSON is required.");
@@ -110,6 +98,7 @@ public final class AccountProfile {
                 integer(json, "completedNonDailyQuests"),
                 integer(json, "completedMiniGames"),
                 integer(json, "plantFood"),
+                json.has("scoredGamePlayed") && json.get("scoredGamePlayed").getAsBoolean(),
                 json.has("gameData") && json.get("gameData").isJsonObject()
                         ? json.getAsJsonObject("gameData") : new JsonObject()
         );
@@ -133,6 +122,7 @@ public final class AccountProfile {
         json.addProperty("completedNonDailyQuests", completedNonDailyQuests);
         json.addProperty("completedMiniGames", completedMiniGames);
         json.addProperty("plantFood", plantFood);
+        json.addProperty("scoredGamePlayed", scoredGamePlayed);
         json.add("gameData", gameData.deepCopy());
         return json;
     }
@@ -200,6 +190,8 @@ public final class AccountProfile {
     public int getPlantFood() {
         return plantFood;
     }
+
+    public boolean isScoredGamePlayed() { return scoredGamePlayed; }
 
     public JsonObject getGameData() {
         return gameData.deepCopy();

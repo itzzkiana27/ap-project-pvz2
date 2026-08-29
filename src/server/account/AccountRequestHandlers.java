@@ -48,6 +48,7 @@ public final class AccountRequestHandlers {
         router.register(ProtocolAction.UPDATE_PROFILE, this::updateProfile);
         router.register(ProtocolAction.LOGOUT, this::logout);
         router.register(ProtocolAction.GET_LEADERBOARD, this::getLeaderboard);
+        router.register(ProtocolAction.SUBMIT_SCORED_GAME_RESULT, this::submitScoredGameResult);
     }
 
     private NetworkMessage register(ClientSession client, NetworkMessage request) {
@@ -250,6 +251,46 @@ public final class AccountRequestHandlers {
         }
         JsonObject response = new JsonObject();
         response.add("profiles", profiles);
+        return NetworkMessage.response(request, response);
+    }
+
+    private NetworkMessage submitScoredGameResult(ClientSession client, NetworkMessage request) {
+        if (!client.isAuthorized(request.getAuthToken())) {
+            return notAuthenticated(request);
+        }
+        JsonObject payload = request.getPayload();
+        JsonElement scoreElement = payload.get("score");
+        if (scoreElement == null || !scoreElement.isJsonPrimitive() || scoreElement.getAsInt() < 0) {
+            return NetworkMessage.errorResponse(
+                    request,
+                    ProtocolErrorCode.VALIDATION_ERROR,
+                    "Scored-game result must be a non-negative number."
+            );
+        }
+        int score = scoreElement.getAsInt();
+        String username = client.getAuthenticatedUsername();
+
+        ServerAccountStore.UpdateStatus status;
+        try {
+            status = accounts.submitScoredGameResult(username, score);
+        } catch (RuntimeException exception) {
+            return NetworkMessage.errorResponse(
+                    request,
+                    ProtocolErrorCode.SERVER_STORAGE_ERROR,
+                    "The server could not save the scored-game result."
+            );
+        }
+        if (status == ServerAccountStore.UpdateStatus.ACCOUNT_NOT_FOUND) {
+            return NetworkMessage.errorResponse(
+                    request,
+                    ProtocolErrorCode.ACCOUNT_NOT_FOUND,
+                    "Account no longer exists."
+            );
+        }
+
+        AccountProfile updated = accounts.findProfile(username);
+        JsonObject response = new JsonObject();
+        response.add("profile", updated.toJson());
         return NetworkMessage.response(request, response);
     }
 
