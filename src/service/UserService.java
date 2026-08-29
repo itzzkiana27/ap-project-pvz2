@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Owns the lifecycle of persisted accounts: loading them at start-up, keeping
@@ -25,6 +26,7 @@ public class UserService {
 
     private final UserRepository repository;
     private final Clock clock;
+    private Consumer<User> remoteSynchronizer = ignored -> { };
 
     public UserService(UserRepository repository, Clock clock) {
         if (repository == null || clock == null) {
@@ -37,6 +39,10 @@ public class UserService {
 
     public Clock getClock() {
         return clock;
+    }
+
+    public void setRemoteSynchronizer(Consumer<User> synchronizer) {
+        remoteSynchronizer = synchronizer == null ? ignored -> { } : synchronizer;
     }
 
     public LocalDate today() {
@@ -127,6 +133,7 @@ public class UserService {
         }
 
         saveUsers();
+        remoteSynchronizer.accept(user);
 
         result.setStatus(true);
         result.setData(user.getUsername());

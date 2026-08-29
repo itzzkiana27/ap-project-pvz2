@@ -110,6 +110,16 @@ public class App {
                 new CollectionMenuController(plantRepository, zombieRepository, userService);
         menuController = new MenuController(userService);
         passwordService = new Sha256PasswordService();
+        this.networkClient = networkClient;
+        accountClient = new AccountClient(networkClient);
+        matchmakingClient = new MatchmakingClient(networkClient, accountClient);
+        networkMatchClient = new NetworkMatchClient(networkClient, accountClient);
+        onlineAccountService = new OnlineAccountService(accountClient, passwordService);
+        userService.setRemoteSynchronizer(user -> onlineAccountService.sync(user)
+                .exceptionally(failure -> {
+                    System.out.println("server profile sync failed: " + failure.getMessage());
+                    return null;
+                }));
         questionCatalog = SecurityQuestionCatalog.fromFile(SecurityQuestionCatalog.DEFAULT_PATH);
         registerController =
                 new RegisterMenuController(
@@ -123,7 +133,8 @@ public class App {
         leaderboardService = new LeaderboardService(userService);
         scoredGameService = new ScoredGameService(userService, clock);
         scoredGameController = new ScoredGameController(scoredGameService);
-        mainController = new MainMenuController(userService, leaderboardService);
+        mainController = new MainMenuController(
+                userService, leaderboardService, accountClient);
         gameController = new GameMenuController(userService, leaderboardService);
         newsService = new NewsService(userService);
         miniGameController = new MiniGameController(domainEvents, userService, newsService);

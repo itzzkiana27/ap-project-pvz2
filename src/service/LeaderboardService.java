@@ -1,6 +1,7 @@
 package service;
 
 import model.user.User;
+import network.protocol.account.AccountProfile;
 import model.utility.Leaderboard;
 import model.utility.LeaderboardColumn;
 import model.utility.LeaderboardEntry;
@@ -104,6 +105,35 @@ public final class LeaderboardService {
                 resolvedColumn,
                 resolvedDirection
         );
+    }
+
+    /** Builds the same view from authoritative server account snapshots. */
+    public Leaderboard getLeaderboardFromProfiles(
+            List<AccountProfile> profiles,
+            LeaderboardColumn column,
+            SortDirection direction
+    ) {
+        LeaderboardColumn resolvedColumn = column == null
+                ? LeaderboardColumn.PROGRESS : column;
+        SortDirection resolvedDirection = direction == null
+                ? SortDirection.DESCENDING : direction;
+        List<LeaderboardEntry> entries = new ArrayList<>();
+        if (profiles != null) {
+            for (AccountProfile profile : profiles) {
+                if (profile == null || profile.getUsername().isBlank()) continue;
+                entries.add(new LeaderboardEntry(
+                        profile.getUsername(),
+                        profile.getLatestCompletedChapter(),
+                        profile.getLatestCompletedLevel(),
+                        profile.getCompletedMiniGames(),
+                        profile.getCompletedDailyQuests(),
+                        profile.getCompletedNonDailyQuests(),
+                        profile.getHighestMewPoint()
+                ));
+            }
+        }
+        entries.sort(comparator(resolvedColumn, resolvedDirection));
+        return new Leaderboard(entries, resolvedColumn, resolvedDirection);
     }
 
     /**

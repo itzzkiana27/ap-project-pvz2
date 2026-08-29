@@ -63,6 +63,7 @@ public final class PvzGame extends Game {
             case SETTINGS -> setScreen(new SettingsScreen(this,app));
             case PROFILE -> setScreen(new ProfileScreen(this,app));
             case LEADERBOARD -> setScreen(new LeaderboardScreen(this, app));
+            case NETWORK -> setScreen(new NetworkScreen(this, app));
             case PLANT_SELECTION -> setScreen(new PlantSelectionScreen(this, app));
             case SCORED_GAME -> setScreen(new ScoredGameMenuScreen(this, app));
             default -> setScreen(new RegisterScreen(this, app));
@@ -143,6 +144,10 @@ public final class PvzGame extends Game {
 
     private void openMiniGameTravelLog() {
         setScreen(new TravelLogScreen(this, app, TravelLogPage.MINIGAME));
+    }
+
+    public void openCouchIZombie(int level) {
+        setScreen(new screen.gameplay.CouchIZombieScreen(this, app, level));
     }
 
     public App getApp() {

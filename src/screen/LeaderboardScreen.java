@@ -77,6 +77,7 @@ public final class LeaderboardScreen implements Screen {
     private Label statusLabel;
 
     private boolean loading;
+    private boolean disposed;
 
     public LeaderboardScreen(
             PvzGame game,
@@ -346,45 +347,28 @@ public final class LeaderboardScreen implements Screen {
         SortDirection direction =
                 selectedDirection();
 
-        Result<Leaderboard> result =
-                mainController.leaderboard(
-                        column,
-                        direction
-                );
-
         leaderboardTable.clear();
-
-        if (!result.getStatus()
-                || result.getData() == null) {
-
-            statusLabel.setText(
-                    result.getMessage()
-            );
-
-            statusLabel.setColor(
-                    Color.RED
-            );
-
-            loading = false;
-
-            return;
-        }
-
-        Leaderboard leaderboard =
-                result.getData();
-
-        buildLeaderboardTable(
-                leaderboard.getEntries()
-        );
-
-        statusLabel.setText(
-                leaderboard.getEntries().size()
-                        + " registered players"
-        );
-
-        statusLabel.setColor(GREEN);
-
-        loading = false;
+        statusLabel.setText("Loading players from the server...");
+        statusLabel.setColor(CREAM);
+        mainController.leaderboardAsync(column, direction)
+                .whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
+                    if (disposed) return;
+                    loading = false;
+                    if (failure != null || result == null
+                            || !result.getStatus() || result.getData() == null) {
+                        statusLabel.setText(failure != null
+                                ? "Could not load the server leaderboard."
+                                : result == null ? "No server response."
+                                : result.getMessage());
+                        statusLabel.setColor(Color.RED);
+                        return;
+                    }
+                    Leaderboard leaderboard = result.getData();
+                    buildLeaderboardTable(leaderboard.getEntries());
+                    statusLabel.setText(leaderboard.getEntries().size()
+                            + " server players");
+                    statusLabel.setColor(GREEN);
+                }));
     }
 
     // =========================================================
@@ -943,6 +927,8 @@ public final class LeaderboardScreen implements Screen {
 
     @Override
     public void dispose() {
+
+        disposed = true;
 
         if (stage != null) {
             stage.dispose();

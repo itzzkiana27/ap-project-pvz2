@@ -483,10 +483,7 @@ public final class MainMenuScreen implements Screen {
                         "network_button.png"
                 );
 
-        addComingSoonListener(
-                networkButton,
-                "Network"
-        );
+        networkButton.addListener(networkListener());
 
         left.add(
                 iconItem(
@@ -882,6 +879,20 @@ public final class MainMenuScreen implements Screen {
                     toast.showError(
                             result.getMessage()
                     );
+                }
+            }
+        };
+    }
+
+    private ChangeListener networkListener() {
+        return new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                Result<String> result = menuController.enterMenu("network");
+                if (result.getStatus()) {
+                    game.goToScreenForCurrentMenu();
+                } else {
+                    toast.showError(result.getMessage());
                 }
             }
         };
