@@ -84,6 +84,8 @@ public final class NetworkIZombieScreen implements Screen,
             "768/FULL/ZOMBIE/POWER_BRAIN_PROJECTILE/POWER_BRAIN_PROJECTILE.PAM";
     private static final String BRAIN_EFFECT_PAM =
             "768/FULL/EFFECTS/BRAIN_EFFECT/BRAIN_EFFECT.PAM";
+    private static final String HIGHLIGHT_PAM =
+            "768/INITIAL/ZEN_GARDEN/HIGHLIGHT/HIGHLIGHT.PAM";
 
     private final PvzGame game;
     private final App app;
@@ -132,6 +134,8 @@ public final class NetworkIZombieScreen implements Screen,
     private Image[] plantFoodToolSlots;
     private Image toolCursor;
     private Image plantFoodCursor;
+    private PamEnvironmentActor toolHoverHighlight;
+    private Image toolHoverFallback;
     private Label roleLabel;
     private Label timeLabel;
     private Label sunLabel;
@@ -218,6 +222,7 @@ public final class NetworkIZombieScreen implements Screen,
             // the exact same authored plant PAMs/scale as Adventure mode.
             zombieActors = new SimulationZombieActorManager(zombieLayer, layout, pamPlayer);
         }
+        stage.addActor(buildToolTargetLayer());
 
         boardInput = fullScreenGroup();
         boardInput.setTouchable(Touchable.enabled);
@@ -422,6 +427,83 @@ public final class NetworkIZombieScreen implements Screen,
                 }));
     }
 
+    private Group buildToolTargetLayer() {
+        Group layer = fullScreenGroup();
+        layer.setTouchable(Touchable.disabled);
+
+        if (pamPlayer != null && pamAssetExists(HIGHLIGHT_PAM)) {
+            toolHoverHighlight = new PamEnvironmentActor(
+                    pamPlayer, HIGHLIGHT_PAM, "hover", .47f, 0f, 0f);
+            toolHoverHighlight.setTouchable(Touchable.disabled);
+            toolHoverHighlight.setVisible(false);
+            layer.addActor(toolHoverHighlight);
+        } else {
+            toolHoverFallback = new Image(whiteTexture);
+            toolHoverFallback.setTouchable(Touchable.disabled);
+            toolHoverFallback.setVisible(false);
+            layer.addActor(toolHoverFallback);
+        }
+        return layer;
+    }
+
+    /**
+     * Mirrors Adventure's targeting feedback for the network-only tools. A valid
+     * plant target is highlighted in the tool's color; empty/invalid cells are
+     * shown red so the player knows the click will be rejected before sending a
+     * request to the server.
+     */
+    private void updateToolTargetHover() {
+        if (assignment.role() != MatchRole.PLANTS || toolMode == ToolMode.NONE
+                || !canAct() || stage == null) {
+            hideToolTargetHover();
+            return;
+        }
+
+        Vector2 pointer = stage.getViewport().unproject(
+                new Vector2(Gdx.input.getX(), Gdx.input.getY()));
+        int[] cell = layout.screenToCell(pointer.x, pointer.y);
+        if (cell[0] < 0) {
+            hideToolTargetHover();
+            return;
+        }
+
+        int row = cell[0];
+        int column = cell[1];
+        boolean hasPlant = snapshot != null && snapshot.plants().stream()
+                .anyMatch(plant -> plant.row() == row && plant.column() == column);
+        boolean valid = hasPlant && (toolMode != ToolMode.PLANT_FOOD
+                || snapshot.plantFood() > 0);
+        Rectangle bounds = layout.cellBounds(row, column);
+
+        Color color;
+        if (!valid) {
+            color = new Color(1f, .25f, .22f, .82f);
+        } else if (toolMode == ToolMode.PLANT_FOOD) {
+            color = new Color(.60f, 1f, .38f, .92f);
+        } else {
+            color = new Color(1f, .84f, .48f, .92f);
+        }
+
+        if (toolHoverHighlight != null) {
+            toolHoverHighlight.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
+            toolHoverHighlight.setColor(color);
+            toolHoverHighlight.setVisible(true);
+            toolHoverHighlight.toFront();
+        }
+        if (toolHoverFallback != null) {
+            toolHoverFallback.setBounds(bounds.x + 3f, bounds.y + 3f,
+                    bounds.width - 6f, bounds.height - 6f);
+            toolHoverFallback.setColor(color.r, color.g, color.b, .27f);
+            toolHoverFallback.setVisible(true);
+            toolHoverFallback.toFront();
+        }
+    }
+
+    private void hideToolTargetHover() {
+        if (toolHoverHighlight != null) toolHoverHighlight.setVisible(false);
+        if (toolHoverFallback != null) toolHoverFallback.setVisible(false);
+    }
+
     private Group buildToolCursorLayer() {
         Group group = fullScreenGroup();
         group.setTouchable(Touchable.disabled);
@@ -553,6 +635,7 @@ public final class NetworkIZombieScreen implements Screen,
     private void clearToolSelection() {
         toolMode = ToolMode.NONE;
         updateToolButtonState();
+        hideToolTargetHover();
     }
 
     private void updateToolCursor() {
@@ -1669,6 +1752,7 @@ public final class NetworkIZombieScreen implements Screen,
         }
 
         updateProjectileInterpolation();
+        updateToolTargetHover();
         updateToolCursor();
         stage.act(delta);
         stage.draw();
