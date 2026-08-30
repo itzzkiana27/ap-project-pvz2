@@ -692,7 +692,7 @@ public final class ZombieGraphicsRegistry {
 
         if ((type == ZombieType.ALL_STAR
                 || type == ZombieType.FOOTBALL)
-                && bool(zombie, "CHARGING")) {
+                && (bool(zombie, "CHARGING") || bool(zombie, "TACKLING"))) {
             return clips("tackle", "charge", "run", "walk");
         }
 
@@ -746,9 +746,11 @@ public final class ZombieGraphicsRegistry {
                         "FLIPPING",
                         "LAUNCHED"
                 )) {
+            // The supplied Prospector PAM calls the authored launch sequence
+            // blastoff/explode/land (rather than the generic launch/flip names).
             return clips(
-                    "explode", "launch",
-                    "flip", "jump", "walk"
+                    "blastoff", "explode", "land",
+                    "launch", "flip", "jump", "walk"
             );
         }
 

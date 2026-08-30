@@ -1,6 +1,7 @@
 package screen.gameplay;
 
 import com.badlogic.gdx.files.FileHandle;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
@@ -108,6 +109,7 @@ public final class SimulationPlantActorManager {
                 entityLayer.addActor(actor);
             }
             syncAnimation(actor, plant);
+            syncNetworkStateTint(actor, plant);
             spawnProjectiles(plant);
         }
         actors.entrySet().removeIf(entry -> {
@@ -220,6 +222,35 @@ public final class SimulationPlantActorManager {
         return damage == null
                 ? PlantAnimationCatalog.clipName(plant.getType(), PlantAnimationState.IDLE)
                 : damage;
+    }
+
+
+    /**
+     * Network I, Zombie uses the normal plant actor pipeline, so transport-only
+     * state (Wizard transformation and defender Plant-Food armor) needs a small
+     * presentation hint here. Other modes do not set these keys and therefore
+     * remain visually unchanged.
+     */
+    private void syncNetworkStateTint(Group group, PlantInstance plant) {
+        if (group == null || plant == null) return;
+        Actor visual = group.findActor("plant-animation");
+        if (visual == null && group.getChildren().size > 0) {
+            visual = group.getChildren().first();
+        }
+        if (visual == null) return;
+
+        if (plant.isTransformed() || plant.getBooleanState("NETWORK_TRANSFORMED")) {
+            visual.setColor(new Color(.66f, .46f, .80f, .72f));
+            return;
+        }
+        if (plant.getBooleanState("PLANT_FOOD_ARMOR_ACTIVE")) {
+            double fraction = plant.getState(
+                    "NETWORK_ARMOR_FRACTION", Double.class, 1.0);
+            float strength = (float) Math.max(.35, Math.min(1.0, fraction));
+            visual.setColor(new Color(1f, .78f + .16f * strength, .28f, 1f));
+            return;
+        }
+        visual.setColor(Color.WHITE);
     }
 
     private void spawnProjectiles(PlantInstance plant) {

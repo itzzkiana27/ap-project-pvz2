@@ -4,6 +4,7 @@ import model.enums.DamageType;
 import model.enums.PlantType;
 import model.enums.ZombieType;
 import model.inGame.plant.PlantRegistry;
+import model.inGame.zombie.ZombieEffectType;
 import model.inGame.zombie.ZombieRegistry;
 import model.sim.SimulationWorld;
 import model.sim.board.DefaultPlantSpecSource;
@@ -34,7 +35,7 @@ final class NetworkMatchRenderWorld {
                 / (double) server.match.NetworkIZombieMatch.TICKS_PER_SECOND;
         lastTick = snapshot.tick();
         syncPlants(snapshot, elapsed);
-        syncZombies(snapshot);
+        syncZombies(snapshot, elapsed);
         return world;
     }
 
@@ -66,8 +67,25 @@ final class NetworkMatchRenderWorld {
                 world.addPlant(plant);
             }
             plant.advanceAge(Math.max(.001, elapsed));
-            int damage = plant.getHp() - state.hp();
-            if (damage > 0) plant.takeDamage(damage);
+            syncPlantHealth(plant, state.hp(), state.maxHp());
+
+            if (state.transformed()) {
+                plant.transform(state.transformedBy());
+            } else if (plant.isTransformed()) {
+                plant.restoreFromTransformation();
+            }
+            plant.putState("NETWORK_TRANSFORMED", state.transformed() ? true : null);
+            if (state.armorHp() > 0 && state.maxArmorHp() > 0) {
+                plant.putState("PLANT_FOOD_ARMOR_ACTIVE", true);
+                plant.putState("PLANT_FOOD_ARMOR_MAX", state.maxArmorHp());
+                plant.putState("NETWORK_ARMOR_FRACTION",
+                        state.armorHp() / (double) state.maxArmorHp());
+            } else {
+                plant.putState("PLANT_FOOD_ARMOR_ACTIVE", null);
+                plant.putState("PLANT_FOOD_ARMOR_MAX", null);
+                plant.putState("NETWORK_ARMOR_FRACTION", null);
+            }
+
             long priorAttack = plantAttacks.getOrDefault(state.id(), 0L);
             if (state.attackSequence() > priorAttack) plant.markAttacked();
             plantAttacks.put(state.id(), state.attackSequence());
@@ -84,7 +102,18 @@ final class NetworkMatchRenderWorld {
         });
     }
 
-    private void syncZombies(MatchSnapshot snapshot) {
+    private static void syncPlantHealth(PlantInstance plant, int targetHp, int maxHp) {
+        if (targetHp > plant.getHp()) {
+            plant.restoreToFullHealth();
+            int damage = Math.max(0, maxHp - targetHp);
+            if (damage > 0) plant.takeDamage(damage);
+            return;
+        }
+        int damage = plant.getHp() - targetHp;
+        if (damage > 0) plant.takeDamage(damage);
+    }
+
+    private void syncZombies(MatchSnapshot snapshot, double elapsed) {
         Set<Long> live = new HashSet<>();
         for (MatchSnapshot.ZombieState state : snapshot.zombies()) {
             live.add(state.id());
@@ -100,22 +129,52 @@ final class NetworkMatchRenderWorld {
                         .waveCost(definition.getWaveCost())
                         .build();
                 zombie = new ZombieInstance(spec, state.x(), state.row());
-                zombie.setDirection(-1);
                 zombies.put(state.id(), zombie);
                 world.addZombie(zombie);
             }
+            zombie.tickEffects(Math.max(.001, elapsed));
             zombie.setX(state.x());
             zombie.setRow(state.row());
-            zombie.setDirection(-1);
-            zombie.setState("EATING".equals(state.state())
-                    ? ZombieInstance.State.EATING : ZombieInstance.State.MOVING);
-            int damage = zombie.getHp() + zombie.getArmorHealth() - state.hp();
-            if (damage > 0) zombie.takeDamage(damage, DamageType.NORMAL);
+            zombie.setDirection(state.direction());
+            boolean eating = "EATING".equals(state.state());
+            zombie.setState(eating ? ZombieInstance.State.EATING : ZombieInstance.State.MOVING);
+            zombie.putState("EATING", eating ? true : null);
+            syncZombieHealth(zombie, state);
+
+            if (state.slowed()) {
+                zombie.applyEffect(ZombieEffectType.CHILLED, .35, 0);
+            }
+            if (state.frozen()) {
+                zombie.applyEffect(ZombieEffectType.FROZEN, .35, 0);
+            }
+            syncZombieFlags(zombie, state.flags());
         }
         zombies.entrySet().removeIf(entry -> {
             if (live.contains(entry.getKey())) return false;
             world.getZombies().remove(entry.getValue());
             return true;
         });
+    }
+
+    private static void syncZombieHealth(
+            ZombieInstance zombie, MatchSnapshot.ZombieState state
+    ) {
+        int currentTotal = zombie.getHp() + zombie.getArmorHealth();
+        int targetTotal = Math.max(0, state.hp()) + Math.max(0, state.armorHp());
+        int damage = currentTotal - targetTotal;
+        if (damage > 0) zombie.takeDamage(damage, DamageType.NORMAL);
+    }
+
+    private static void syncZombieFlags(ZombieInstance zombie, java.util.List<String> flags) {
+        Set<String> incoming = new HashSet<>(flags == null ? java.util.List.of() : flags);
+        String[] known = {
+                "CHARGING", "POST_CHARGE", "TACKLING", "ENRAGED", "NEWSPAPER_BROKEN",
+                "TORCH_LIT", "TORCH_EXTINGUISHED", "TORCH_ATTACK",
+                "DYNAMITE_LIT", "DYNAMITE_EXTINGUISHED", "REVERSED",
+                "EXPLODING", "FLIPPING", "LAUNCHED", "CASTING", "TRANSFORMING"
+        };
+        for (String key : known) {
+            zombie.putState(key, incoming.contains(key) ? true : null);
+        }
     }
 }

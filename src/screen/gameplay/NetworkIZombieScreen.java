@@ -66,6 +66,11 @@ public final class NetworkIZombieScreen implements Screen,
     private static final Color GOLD = new Color(1f, .80f, .10f, 1f);
     private static final Color PLANT_GREEN = new Color(.35f, 1f, .42f, 1f);
     private static final Color ZOMBIE_PURPLE = new Color(.82f, .43f, 1f, 1f);
+    // Match Adventure mode's authored plant PAM scale. The actor bounds are
+    // deliberately tighter because they only control the static fallback size;
+    // PAM artwork itself is drawn at NETWORK_PLANT_PAM_SCALE around the cell center.
+    private static final float NETWORK_PLANT_PAM_SCALE = .62f;
+    private static final float NETWORK_PLANT_FALLBACK_BOUNDS_SCALE = 1.30f;
 
     private final PvzGame game;
     private final App app;
@@ -73,6 +78,13 @@ public final class NetworkIZombieScreen implements Screen,
     private final NetworkMatchClient network;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
     private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
+    private final Map<Long, PamEnvironmentActor> networkPlantActors = new HashMap<>();
+    private final Map<Long, Long> fallbackPlantAttackSequences = new HashMap<>();
+    private final Map<Long, Long> fallbackPlantFoodSequences = new HashMap<>();
+    private final Map<Long, Long> networkPlantAttackUntilNanos = new HashMap<>();
+    private final Map<Long, Long> networkPlantFoodStartedNanos = new HashMap<>();
+    private final Map<Long, Integer> networkPlantCombinedHealth = new HashMap<>();
+    private final Map<Long, Integer> networkPlantDamageSequences = new HashMap<>();
     private final Map<Long, Image> fallbackZombieActors = new HashMap<>();
     private final Map<Long, Image> fallbackProjectileActors = new HashMap<>();
     private final Map<Integer, Image> brainActors = new HashMap<>();
@@ -110,6 +122,7 @@ public final class NetworkIZombieScreen implements Screen,
     private Image dragGhost;
     private MatchSnapshot snapshot;
     private boolean paletteBuilt;
+    private boolean matchReadyAnnounced;
     private boolean finished;
     private boolean disposed;
     private NetworkEventListener stateListener;
@@ -175,9 +188,10 @@ public final class NetworkIZombieScreen implements Screen,
         stage.addActor(projectileLayer);
         stage.addActor(effectLayer);
         if (pamPlayer != null) {
-            plantActors = new SimulationPlantActorManager(
-                    plantLayer, effectLayer, layout, pamPlayer, pamTextures, pamRoot,
-                    ignored -> null, false);
+            // Network plants are rendered directly from snapshot state below, using
+            // PamEnvironmentActor at stage coordinates. Keeping them out of an extra
+            // translated Group avoids the old invisible-PAM path while still using
+            // the exact same authored plant PAMs/scale as Adventure mode.
             zombieActors = new SimulationZombieActorManager(zombieLayer, layout, pamPlayer);
         }
 
@@ -748,11 +762,19 @@ public final class NetworkIZombieScreen implements Screen,
             case "FINISHED" -> outcomeText(value);
             default -> value.status();
         });
+        if ("RUNNING".equals(value.status()) && !matchReadyAnnounced) {
+            matchReadyAnnounced = true;
+            actionLabel.setColor(GOLD);
+            actionLabel.setText(assignment.role() == MatchRole.PLANTS
+                    ? "SELECT A PLANT OR TOOL"
+                    : "SELECT A ZOMBIE");
+        }
         syncBrains(value);
         var visualWorld = renderWorld.apply(value);
-        if (plantActors != null) {
-            plantActors.sync(visualWorld);
-        }
+        // Plants remain server-authoritative, but their client presentation uses
+        // the real PvZ PAMs (idle/attack/Plant Food/damage clips) at Adventure scale.
+        // If a PAM is unavailable, PamEnvironmentActor falls back to the seed-bank art.
+        syncNetworkPlants(value);
         if (zombieActors != null) {
             clearImages(fallbackZombieActors);
             zombieActors.sync(visualWorld);
@@ -817,9 +839,160 @@ public final class NetworkIZombieScreen implements Screen,
             });
             Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
             float x = board.x + (float) projectile.x() * layout.cellWidth();
-            float size = layout.cellWidth() * actor.getProjectileSizeTiles();
-            actor.setTarget(x, rowCell.y + rowCell.height * .52f, size);
+            float y = rowCell.y + rowCell.height * .52f
+                    + (float) projectile.heightTiles() * rowCell.height;
+            float size = layout.cellWidth() * actor.getProjectileSizeTiles()
+                    * (float) Math.max(.5, projectile.scale());
+            actor.setTarget(x, y, size);
         }
+    }
+
+    private void syncNetworkPlants(MatchSnapshot value) {
+        Set<Long> live = value.plants().stream()
+                .map(MatchSnapshot.PlantState::id).collect(Collectors.toSet());
+        long now = System.nanoTime();
+
+        for (Long id : new ArrayList<>(networkPlantActors.keySet())) {
+            if (live.contains(id)) continue;
+            PamEnvironmentActor actor = networkPlantActors.remove(id);
+            if (actor != null) actor.remove();
+            fallbackPlantAttackSequences.remove(id);
+            fallbackPlantFoodSequences.remove(id);
+            networkPlantAttackUntilNanos.remove(id);
+            networkPlantFoodStartedNanos.remove(id);
+            networkPlantCombinedHealth.remove(id);
+            networkPlantDamageSequences.remove(id);
+        }
+
+        for (MatchSnapshot.PlantState plant : value.plants()) {
+            PlantType type = parsePlant(plant.type());
+            if (type == null) continue;
+
+            boolean createdNow = !networkPlantActors.containsKey(plant.id());
+            PamEnvironmentActor actor = networkPlantActors.get(plant.id());
+            if (actor == null) {
+                String rest = networkPlantRestingClip(type, plant);
+                String pamPath = PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
+                actor = new PamEnvironmentActor(
+                        pamPlayer, pamPath, rest,
+                        NETWORK_PLANT_PAM_SCALE, 0f, 0f);
+                String fallbackPath = PlantIconCatalog.assetPath(type);
+                actor.setFallbackTexture(fallbackPath == null ? null : loadTexture(fallbackPath));
+                actor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+                if (rest.equals(PlantAnimationCatalog.clipName(
+                        type, PlantAnimationState.IDLE))) {
+                    actor.resumeIdleCycle();
+                }
+                actor.setTouchable(Touchable.disabled);
+                plantLayer.addActor(actor);
+                networkPlantActors.put(plant.id(), actor);
+                fallbackPlantAttackSequences.put(plant.id(), plant.attackSequence());
+                fallbackPlantFoodSequences.put(plant.id(), plant.plantFoodSequence());
+                networkPlantCombinedHealth.put(
+                        plant.id(), Math.max(0, plant.hp()) + Math.max(0, plant.armorHp()));
+                networkPlantDamageSequences.put(plant.id(), 0);
+                actor.setDamageSequence(0);
+                actor.setPlantFoodSequence(safeVisualSequence(plant.plantFoodSequence()));
+            }
+
+            Rectangle cell = layout.cellBounds(plant.row(), plant.column());
+            float boundsWidth = cell.width * NETWORK_PLANT_FALLBACK_BOUNDS_SCALE;
+            float boundsHeight = cell.height * NETWORK_PLANT_FALLBACK_BOUNDS_SCALE;
+            actor.setBounds(
+                    cell.x + (cell.width - boundsWidth) * .5f,
+                    cell.y + (cell.height - boundsHeight) * .5f,
+                    boundsWidth,
+                    boundsHeight);
+
+            if (plant.transformed()) {
+                actor.setColor(new Color(.66f, .46f, .80f, .72f));
+            } else if (plant.armorHp() > 0 && plant.maxArmorHp() > 0) {
+                // A subtle warm shell tint keeps network defender PF armor readable
+                // even for Tall-nut, whose supplied PAM has no dedicated PF clips.
+                actor.setColor(new Color(1f, .96f, .68f, 1f));
+            } else {
+                actor.setColor(Color.WHITE);
+            }
+
+            int combinedHealth = Math.max(0, plant.hp()) + Math.max(0, plant.armorHp());
+            int previousCombinedHealth = networkPlantCombinedHealth.getOrDefault(
+                    plant.id(), combinedHealth);
+            if (!createdNow && combinedHealth < previousCombinedHealth) {
+                int damageSequence = networkPlantDamageSequences.getOrDefault(
+                        plant.id(), 0) + 1;
+                networkPlantDamageSequences.put(plant.id(), damageSequence);
+                actor.setDamageSequence(damageSequence);
+            }
+            networkPlantCombinedHealth.put(plant.id(), combinedHealth);
+
+            long previousAttack = fallbackPlantAttackSequences.getOrDefault(
+                    plant.id(), plant.attackSequence());
+            long previousFood = fallbackPlantFoodSequences.getOrDefault(
+                    plant.id(), plant.plantFoodSequence());
+
+            if (!createdNow && plant.plantFoodSequence() > previousFood) {
+                actor.clearActions();
+                actor.setPlantFoodSequence(safeVisualSequence(plant.plantFoodSequence()));
+                networkPlantFoodStartedNanos.put(plant.id(), now);
+                PlantFoodAnimationCatalog.Step first = PlantFoodAnimationCatalog.stepAt(type, 0.0);
+                if (first != null) actor.restartClip(first.clip());
+            }
+
+            Long foodStarted = networkPlantFoodStartedNanos.get(plant.id());
+            boolean showingPlantFood = false;
+            if (foodStarted != null) {
+                double elapsedSeconds = Math.max(0L, now - foodStarted) / 1_000_000_000.0;
+                PlantFoodAnimationCatalog.Step step = PlantFoodAnimationCatalog.stepAt(
+                        type, elapsedSeconds);
+                if (step != null) {
+                    actor.setClip(step.clip());
+                    showingPlantFood = true;
+                } else {
+                    networkPlantFoodStartedNanos.remove(plant.id());
+                }
+            }
+
+            if (!showingPlantFood) {
+                if (!createdNow && plant.attackSequence() > previousAttack) {
+                    actor.restartClip(PlantAnimationCatalog.attackClipName(type));
+                    double seconds = Math.max(.12,
+                            ProjectileAssetCatalog.attackWindowSeconds(type));
+                    networkPlantAttackUntilNanos.put(
+                            plant.id(), now + (long) (seconds * 1_000_000_000L));
+                }
+
+                long attackUntil = networkPlantAttackUntilNanos.getOrDefault(plant.id(), 0L);
+                if (now >= attackUntil) {
+                    networkPlantAttackUntilNanos.remove(plant.id());
+                    String rest = networkPlantRestingClip(type, plant);
+                    String idle = PlantAnimationCatalog.clipName(type, PlantAnimationState.IDLE);
+                    if (rest.equals(idle)) {
+                        actor.resumeIdleCycle();
+                    } else {
+                        actor.setClip(rest);
+                    }
+                }
+            }
+
+            fallbackPlantAttackSequences.put(plant.id(), plant.attackSequence());
+            fallbackPlantFoodSequences.put(plant.id(), plant.plantFoodSequence());
+        }
+    }
+
+    private static String networkPlantRestingClip(
+            PlantType type, MatchSnapshot.PlantState plant
+    ) {
+        double hpRatio = plant.maxHp() <= 0
+                ? 0.0 : plant.hp() / (double) plant.maxHp();
+        String damage = PlantAnimationCatalog.damageStageClip(type, hpRatio);
+        return damage == null
+                ? PlantAnimationCatalog.clipName(type, PlantAnimationState.IDLE)
+                : damage;
+    }
+
+    private static int safeVisualSequence(long sequence) {
+        if (sequence <= 0L) return 0;
+        return sequence >= Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) sequence;
     }
 
     private void syncFallbackZombies(MatchSnapshot value) {
@@ -858,7 +1031,10 @@ public final class NetworkIZombieScreen implements Screen,
             });
             Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
             float x = board.x + (float) projectile.x() * layout.cellWidth();
-            actor.setBounds(x - 7f, rowCell.y + rowCell.height * .48f, 14f, 14f);
+            float y = rowCell.y + rowCell.height * .48f
+                    + (float) projectile.heightTiles() * rowCell.height;
+            float size = 14f * (float) Math.max(.5, projectile.scale());
+            actor.setBounds(x - size * .5f, y - size * .5f, size, size);
         }
     }
 
@@ -1032,6 +1208,17 @@ public final class NetworkIZombieScreen implements Screen,
         if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) exitMatch();
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+
+        // libPVZ loads PAM texture atlases asynchronously.  Adventure gameplay
+        // pumps this queue every frame; the online I-Zombie screen did not.
+        // As a result the plant PAM actors existed and advanced normally, but
+        // their atlas textures never became renderable and the plants appeared
+        // completely invisible.  Keep the texture bank moving before Scene2D
+        // asks any PAM actor to draw.
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
+
         stage.act(delta);
         stage.draw();
     }

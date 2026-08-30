@@ -113,13 +113,33 @@ public record MatchSnapshot(
 
     public record PlantState(
             long id, String type, int column, int row, int hp, int maxHp,
-            long attackSequence, long plantFoodSequence
+            int armorHp, int maxArmorHp,
+            long attackSequence, long plantFoodSequence,
+            boolean transformed, long transformedBy, List<String> flags
     ) {
+        public PlantState {
+            flags = List.copyOf(flags == null ? List.of() : flags);
+        }
+
+        /** Backward-compatible constructor for pre-Phase-3 snapshots/tests. */
+        public PlantState(
+                long id, String type, int column, int row, int hp, int maxHp,
+                long attackSequence, long plantFoodSequence
+        ) {
+            this(id, type, column, row, hp, maxHp, 0, 0,
+                    attackSequence, plantFoodSequence, false, -1L, List.of());
+        }
+
         JsonObject toJson() {
             JsonObject json = entityJson(id, type, row, hp, maxHp);
             json.addProperty("column", column);
+            json.addProperty("armorHp", armorHp);
+            json.addProperty("maxArmorHp", maxArmorHp);
             json.addProperty("attackSequence", attackSequence);
             json.addProperty("plantFoodSequence", plantFoodSequence);
+            json.addProperty("transformed", transformed);
+            json.addProperty("transformedBy", transformedBy);
+            json.add("flags", stringsToJson(flags));
             return json;
         }
 
@@ -127,18 +147,43 @@ public record MatchSnapshot(
             return new PlantState(longNumber(json, "id"), text(json, "type"),
                     number(json, "column"), number(json, "row"),
                     number(json, "hp"), number(json, "maxHp"),
+                    optionalNumber(json, "armorHp", 0),
+                    optionalNumber(json, "maxArmorHp", 0),
                     json.has("attackSequence") ? longNumber(json, "attackSequence") : 0L,
-                    json.has("plantFoodSequence") ? longNumber(json, "plantFoodSequence") : 0L);
+                    json.has("plantFoodSequence") ? longNumber(json, "plantFoodSequence") : 0L,
+                    optionalBoolean(json, "transformed", false),
+                    optionalLong(json, "transformedBy", -1L),
+                    readStrings(json, "flags"));
         }
     }
 
     public record ZombieState(
-            long id, String type, double x, int row, int hp, int maxHp, String state
+            long id, String type, double x, int row, int hp, int maxHp,
+            int armorHp, int maxArmorHp, String state, int direction,
+            boolean slowed, boolean frozen, List<String> flags
     ) {
+        public ZombieState {
+            flags = List.copyOf(flags == null ? List.of() : flags);
+        }
+
+        /** Backward-compatible constructor for pre-expanded snapshots/tests. */
+        public ZombieState(
+                long id, String type, double x, int row, int hp, int maxHp, String state
+        ) {
+            this(id, type, x, row, hp, maxHp, 0, 0, state, -1,
+                    false, false, List.of());
+        }
+
         JsonObject toJson() {
             JsonObject json = entityJson(id, type, row, hp, maxHp);
             json.addProperty("x", x);
+            json.addProperty("armorHp", armorHp);
+            json.addProperty("maxArmorHp", maxArmorHp);
             json.addProperty("state", state);
+            json.addProperty("direction", direction);
+            json.addProperty("slowed", slowed);
+            json.addProperty("frozen", frozen);
+            json.add("flags", stringsToJson(flags));
             return json;
         }
 
@@ -146,23 +191,44 @@ public record MatchSnapshot(
             return new ZombieState(longNumber(json, "id"), text(json, "type"),
                     decimal(json, "x"), number(json, "row"),
                     number(json, "hp"), number(json, "maxHp"),
-                    text(json, "state"));
+                    optionalNumber(json, "armorHp", 0),
+                    optionalNumber(json, "maxArmorHp", 0),
+                    text(json, "state"), optionalNumber(json, "direction", -1),
+                    optionalBoolean(json, "slowed", false),
+                    optionalBoolean(json, "frozen", false),
+                    readStrings(json, "flags"));
         }
     }
 
-    public record ProjectileState(long id, String type, double x, int row) {
+    public record ProjectileState(
+            long id, String type, double x, int row,
+            double heightTiles, double scale, boolean lobbed, boolean plantFoodVisual
+    ) {
+        /** Backward-compatible constructor for old straight projectile snapshots. */
+        public ProjectileState(long id, String type, double x, int row) {
+            this(id, type, x, row, 0.0, 1.0, false, false);
+        }
+
         JsonObject toJson() {
             JsonObject json = new JsonObject();
             json.addProperty("id", id);
             json.addProperty("type", type);
             json.addProperty("x", x);
             json.addProperty("row", row);
+            json.addProperty("heightTiles", heightTiles);
+            json.addProperty("scale", scale);
+            json.addProperty("lobbed", lobbed);
+            json.addProperty("plantFoodVisual", plantFoodVisual);
             return json;
         }
 
         static ProjectileState fromJson(JsonObject json) {
             return new ProjectileState(longNumber(json, "id"), text(json, "type"),
-                    decimal(json, "x"), number(json, "row"));
+                    decimal(json, "x"), number(json, "row"),
+                    optionalDecimal(json, "heightTiles", 0.0),
+                    optionalDecimal(json, "scale", 1.0),
+                    optionalBoolean(json, "lobbed", false),
+                    optionalBoolean(json, "plantFoodVisual", false));
         }
     }
 
@@ -207,6 +273,45 @@ public record MatchSnapshot(
             result.add(parser.apply(element.getAsJsonObject()));
         }
         return result;
+    }
+
+    private static JsonArray stringsToJson(List<String> values) {
+        JsonArray array = new JsonArray();
+        if (values != null) {
+            for (String value : values) {
+                if (value != null && !value.isBlank()) array.add(value);
+            }
+        }
+        return array;
+    }
+
+    private static List<String> readStrings(JsonObject json, String name) {
+        List<String> result = new ArrayList<>();
+        if (!json.has(name) || !json.get(name).isJsonArray()) return result;
+        for (JsonElement value : json.getAsJsonArray(name)) {
+            if (!value.isJsonNull()) result.add(value.getAsString());
+        }
+        return result;
+    }
+
+    private static int optionalNumber(JsonObject json, String name, int fallback) {
+        return json.has(name) && !json.get(name).isJsonNull()
+                ? json.get(name).getAsInt() : fallback;
+    }
+
+    private static long optionalLong(JsonObject json, String name, long fallback) {
+        return json.has(name) && !json.get(name).isJsonNull()
+                ? json.get(name).getAsLong() : fallback;
+    }
+
+    private static double optionalDecimal(JsonObject json, String name, double fallback) {
+        return json.has(name) && !json.get(name).isJsonNull()
+                ? json.get(name).getAsDouble() : fallback;
+    }
+
+    private static boolean optionalBoolean(JsonObject json, String name, boolean fallback) {
+        return json.has(name) && !json.get(name).isJsonNull()
+                ? json.get(name).getAsBoolean() : fallback;
     }
 
     private static String text(JsonObject json, String name) {
