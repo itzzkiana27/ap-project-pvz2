@@ -8,6 +8,7 @@ import model.inGame.projectile.IceEffect;
 import model.inGame.projectile.PoisonEffect;
 import model.inGame.projectile.Projectile;
 import model.inGame.projectile.ProjectileImpact;
+import model.inGame.plant.PlantAttackTimingCatalog;
 
 /**
  * Maps live model projectiles to the supplied PvZ2 projectile artwork.
@@ -491,44 +492,16 @@ public final class ProjectileAssetCatalog {
 
     /** Same authored release timing for simulation-backed plant attacks. */
     public static double releaseDelaySeconds(PlantType sourceType) {
-        if (sourceType == null) {
-            return 0.0;
-        }
-        return switch (sourceType) {
-            case CABBAGE_PULT -> 18.0 / 30.0;
-            case KERNEL_PULT -> 19.0 / 30.0;
-            case MELON_PULT -> 21.0 / 30.0;
-            case WINTER_MELON -> 25.0 / 30.0;
-            case PEPPER_PULT -> 13.0 / 30.0;
-            // Grapeshot's bouncing grapes are spawned at the detonation frame,
-            // after its attack pose has already played.
-            case GRAPESHOT -> 0.0;
-            case PEASHOOTER, REPEATER, THREEPEATER, SNOW_PEA, ROTOBAGA,
-                    PEA_POD, SPLIT_PEA, CITRON, CAULIPOWER,
-                    ELECTRIC_BLUEBERRY, BOWLING_BULB, CACTUS,
-                    FIRE_PEASHOOTER, STARFRUIT, GOO_PEASHOOTER,
-                    MEGA_GATLING_PEA, SEA_SHROOM, PUFF_SHROOM,
-                    FUME_SHROOM, CAT_TAIL -> 0.30;
-            default -> 0.0;
-        };
+        return PlantAttackTimingCatalog.releaseDelaySeconds(sourceType);
     }
 
     /**
-     * Keep lobber attack clips visible for one complete authored clip rather
-     * than returning to idle before the delayed projectile is released.
+     * Keep attack clips visible for their authored window. The values live in
+     * the shared model timing catalog so network simulation and rendering use
+     * one source of truth.
      */
     public static double attackWindowSeconds(PlantType type) {
-        if (type == null) {
-            return 0.60;
-        }
-        return switch (type) {
-            case CABBAGE_PULT -> 50.0 / 30.0;
-            case KERNEL_PULT -> 56.0 / 30.0;
-            case MELON_PULT -> 59.0 / 30.0;
-            case WINTER_MELON -> 65.0 / 30.0;
-            case PEPPER_PULT -> 60.0 / 30.0;
-            default -> 0.60;
-        };
+        return PlantAttackTimingCatalog.attackWindowSeconds(type);
     }
 
     private static boolean isPeaFamily(PlantType source) {

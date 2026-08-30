@@ -4,6 +4,7 @@ import model.enums.PlantType;
 import model.enums.ZombieType;
 import model.miniGame.IZombie;
 import model.miniGame.IZombieLevelRules;
+import model.inGame.plant.PlantAttackTimingCatalog;
 import network.protocol.ProtocolErrorCode;
 import network.protocol.match.MatchSnapshot;
 import network.protocol.matchmaking.MatchRole;
@@ -325,16 +326,19 @@ public final class NetworkIZombieMatch {
                     ? nearestBonkTarget(plant) : nearestZombieToRight(plant);
             if (target == null) continue;
 
+            long releaseTick = tick + PlantAttackTimingCatalog.releaseDelayTicks(
+                    plant.type, TICKS_PER_SECOND);
             switch (plant.type) {
                 case BONK_CHOY -> damageZombie(target, plant.stats.damage(), false, plant.type);
                 case REPEATER -> {
-                    spawnDirectProjectile(plant, target, plant.stats.damage(), false, 1.0, tick);
-                    spawnDirectProjectile(plant, target, plant.stats.damage(), false, 1.0, tick + 2);
+                    spawnDirectProjectile(plant, target, plant.stats.damage(), false, 1.0, releaseTick);
+                    // Repeater's second pea follows the first within the same attack pose.
+                    spawnDirectProjectile(plant, target, plant.stats.damage(), false, 1.0, releaseTick + 2);
                 }
                 case CABBAGE_PULT, MELON_PULT ->
-                        spawnLobbedProjectile(plant, target, plant.stats.damage(), false, 1.0);
+                        spawnLobbedProjectile(plant, target, plant.stats.damage(), false, 1.0, releaseTick);
                 default -> spawnDirectProjectile(
-                        plant, target, plant.stats.damage(), false, 1.0, tick);
+                        plant, target, plant.stats.damage(), false, 1.0, releaseTick);
             }
             plant.nextAttackTick = tick + plant.stats.attackIntervalTicks();
             plant.attackSequence++;
@@ -497,10 +501,21 @@ public final class NetworkIZombieMatch {
             boolean plantFoodVisual,
             double scale
     ) {
+        spawnLobbedProjectile(plant, target, damage, plantFoodVisual, scale, tick);
+    }
+
+    private void spawnLobbedProjectile(
+            PlantUnit plant,
+            ZombieUnit target,
+            int damage,
+            boolean plantFoodVisual,
+            double scale,
+            long activateTick
+    ) {
         ProjectileUnit shot = new ProjectileUnit(
                 nextId++, plant.type, plant.column + .58, plant.row, damage,
-                true, plantFoodVisual, scale, tick,
-                tick + LOB_FLIGHT_TICKS);
+                true, plantFoodVisual, scale, activateTick,
+                activateTick + LOB_FLIGHT_TICKS);
         shot.startX = shot.x;
         shot.targetId = target.id;
         shot.targetX = target.x;
@@ -510,7 +525,10 @@ public final class NetworkIZombieMatch {
 
     private void advanceProjectiles() {
         for (ProjectileUnit projectile : projectiles) {
-            if (!projectile.active || tick < projectile.activateTick) continue;
+            // On the activation tick expose the projectile at the plant muzzle.
+            // Movement starts on the following simulation tick; the client then
+            // extrapolates smoothly every render frame from the supplied velocity.
+            if (!projectile.active || tick <= projectile.activateTick) continue;
             if (projectile.lobbed) {
                 advanceLobbedProjectile(projectile);
             } else {
