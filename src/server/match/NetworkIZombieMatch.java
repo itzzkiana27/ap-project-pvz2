@@ -50,6 +50,7 @@ public final class NetworkIZombieMatch {
     private final List<PlantUnit> plants = new ArrayList<>();
     private final List<ZombieUnit> zombies = new ArrayList<>();
     private final List<ProjectileUnit> projectiles = new ArrayList<>();
+    private final List<ImpactUnit> impacts = new ArrayList<>();
     private final Set<String> readyPlayers = new LinkedHashSet<>();
     private final Random random;
 
@@ -173,6 +174,8 @@ public final class NetworkIZombieMatch {
         if (plantFood <= 0) throw invalid("No plant food remains.");
         plantFood--;
         plant.plantFoodSequence++;
+        plant.pendingMeleeHitTick = -1L;
+        plant.pendingMeleeTargetId = -1L;
         applyPlantFood(plant);
         return "Plant food activated on " + readable(plant.type.name()) + ".";
     }
@@ -187,6 +190,7 @@ public final class NetworkIZombieMatch {
             zombieSun += SUN_GRANT;
         }
         advancePlantFoodEffects();
+        resolvePendingPlantHits();
         advancePlants();
         advanceProjectiles();
         advanceZombieAbilities();
@@ -262,13 +266,19 @@ public final class NetworkIZombieMatch {
                         unit.lobbed, unit.plantFoodVisual,
                         projectileVelocityX(unit), projectileVelocityHeight(unit)))
                 .toList();
+        List<MatchSnapshot.ImpactState> impactStates = impacts.stream()
+                .filter(unit -> tick <= unit.expiresAtTick)
+                .map(unit -> new MatchSnapshot.ImpactState(
+                        unit.id, unit.type.name(), unit.x, unit.row,
+                        unit.plantFoodVisual, unit.secondary))
+                .toList();
         int remaining = (int) Math.max(0L,
                 Math.ceil((TIME_LIMIT_TICKS - tick) / (double) TICKS_PER_SECOND));
         return new MatchSnapshot(
                 matchId, levelNumber, status, winnerRole, tick, remaining,
                 plantSun, zombieSun, plantFood, rules.getRedLineColumn(),
                 plantPricesFor(levelNumber), zombiePricesFor(levelNumber), brainStates,
-                plantStates, zombieStates, projectileStates);
+                plantStates, zombieStates, projectileStates, impactStates);
     }
 
     public synchronized boolean isFinished() {
@@ -316,6 +326,23 @@ public final class NetworkIZombieMatch {
         }
     }
 
+    /** Apply melee damage on the authored punch-release frame instead of attack start. */
+    private void resolvePendingPlantHits() {
+        for (PlantUnit plant : plants) {
+            if (plant.pendingMeleeHitTick < 0 || tick < plant.pendingMeleeHitTick) continue;
+            long targetId = plant.pendingMeleeTargetId;
+            plant.pendingMeleeHitTick = -1L;
+            plant.pendingMeleeTargetId = -1L;
+            if (plant.hp <= 0 || plant.transformed || plant.pfActive) continue;
+            ZombieUnit target = zombieById(targetId);
+            if (target == null || target.hp <= 0 || target.row != plant.row) continue;
+            double origin = plant.column + .5;
+            if (Math.abs(target.x - origin) <= 1.65) {
+                damageZombie(target, plant.stats.damage(), false, PlantType.BONK_CHOY);
+            }
+        }
+    }
+
     private void advancePlants() {
         for (PlantUnit plant : plants) {
             if (plant.hp <= 0 || plant.transformed || plant.stats.damage() <= 0
@@ -329,7 +356,10 @@ public final class NetworkIZombieMatch {
             long releaseTick = tick + PlantAttackTimingCatalog.releaseDelayTicks(
                     plant.type, TICKS_PER_SECOND);
             switch (plant.type) {
-                case BONK_CHOY -> damageZombie(target, plant.stats.damage(), false, plant.type);
+                case BONK_CHOY -> {
+                    plant.pendingMeleeTargetId = target.id;
+                    plant.pendingMeleeHitTick = releaseTick;
+                }
                 case REPEATER -> {
                     spawnDirectProjectile(plant, target, plant.stats.damage(), false, 1.0, releaseTick);
                     // Repeater's second pea follows the first within the same attack pose.
@@ -551,6 +581,7 @@ public final class NetworkIZombieMatch {
         if (hit != null) {
             damageZombie(hit, projectile.damage, false, projectile.type);
             applyProjectileStatus(projectile, hit);
+            recordProjectileImpact(projectile, hit.row, hit.x, false);
             projectile.active = false;
         } else if (projectile.x > COLUMNS + .5) {
             projectile.active = false;
@@ -570,6 +601,7 @@ public final class NetworkIZombieMatch {
             target = nearestZombieAt(projectile.targetRow, projectile.targetX, .80);
         }
         if (target != null) {
+            recordProjectileImpact(projectile, target.row, target.x, false);
             if (target.type != ZombieType.PARASOL_ZOMBIE) {
                 damageZombie(target, projectile.damage, false, projectile.type);
                 if (projectile.type == PlantType.MELON_PULT) {
@@ -581,12 +613,22 @@ public final class NetworkIZombieMatch {
                         if (Math.abs(nearby.row - target.row) <= 1
                                 && Math.abs(nearby.x - target.x) <= 1.0) {
                             damageZombie(nearby, splash, false, projectile.type);
+                            recordProjectileImpact(projectile, nearby.row, nearby.x, true);
                         }
                     }
                 }
             }
         }
         projectile.active = false;
+    }
+
+    private void recordProjectileImpact(
+            ProjectileUnit projectile, int row, double x, boolean secondary
+    ) {
+        if (projectile == null) return;
+        impacts.add(new ImpactUnit(
+                nextId++, projectile.type, x, row, projectile.plantFoodVisual, secondary,
+                tick + 8));
     }
 
     private void applyProjectileStatus(ProjectileUnit projectile, ZombieUnit zombie) {
@@ -795,6 +837,7 @@ public final class NetworkIZombieMatch {
         plants.removeIf(unit -> unit.hp <= 0);
         zombies.removeIf(unit -> unit.hp <= 0);
         projectiles.removeIf(unit -> !unit.active);
+        impacts.removeIf(unit -> tick > unit.expiresAtTick);
     }
 
     private ZombieUnit nearestZombieToRight(PlantUnit plant) {
@@ -1008,6 +1051,8 @@ public final class NetworkIZombieMatch {
         private int pfShotsRemaining;
         private int pfGiantDamage;
         private int pfBonkHitsEmitted;
+        private long pendingMeleeTargetId = -1L;
+        private long pendingMeleeHitTick = -1L;
 
         private PlantUnit(
                 long id, PlantType type, int column, int row, PlantStats stats
@@ -1047,6 +1092,29 @@ public final class NetworkIZombieMatch {
             this.stats = stats;
             hp = stats.hp();
             armor = stats.armorHp();
+        }
+    }
+
+    private static final class ImpactUnit {
+        private final long id;
+        private final PlantType type;
+        private final double x;
+        private final int row;
+        private final boolean plantFoodVisual;
+        private final boolean secondary;
+        private final long expiresAtTick;
+
+        private ImpactUnit(
+                long id, PlantType type, double x, int row,
+                boolean plantFoodVisual, boolean secondary, long expiresAtTick
+        ) {
+            this.id = id;
+            this.type = type;
+            this.x = x;
+            this.row = row;
+            this.plantFoodVisual = plantFoodVisual;
+            this.secondary = secondary;
+            this.expiresAtTick = expiresAtTick;
         }
     }
 

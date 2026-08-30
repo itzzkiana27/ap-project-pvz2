@@ -467,6 +467,40 @@ public final class ProjectileAssetCatalog {
         return null;
     }
 
+    /**
+     * Impact artwork for the lightweight server-authoritative I, Zombie protocol.
+     * Only the plants available in the three online levels are needed here.
+     */
+    public static ImpactSpec forNetworkImpact(
+            PlantType source, boolean plantFoodVisual, boolean secondary
+    ) {
+        if (source == null) return null;
+        ImpactSpec spec;
+        if (plantFoodVisual && source == PlantType.CABBAGE_PULT) {
+            spec = new ImpactSpec(
+                    "768/INITIAL/EFFECTS/CABBAGEPULT_PLANTFOOD_PROJECTILE/"
+                            + "CABBAGEPULT_PLANTFOOD_PROJECTILE.PAM",
+                    "plantfood_cabbageExplode", 0.64f, 23.0f / 30.0f);
+        } else {
+            spec = switch (source) {
+                case SNOW_PEA -> new ImpactSpec(
+                        "768/INITIAL/EFFECTS/T_SPLAT_SNOW_PEA/T_SPLAT_SNOW_PEA.PAM",
+                        "animation", 0.30f, 0.84f);
+                case CABBAGE_PULT -> new ImpactSpec(
+                        "768/INITIAL/EFFECTS/SPLAT_CABBAGEPULT/SPLAT_CABBAGEPULT.PAM",
+                        "animation", 0.32f, 0.67f);
+                case MELON_PULT -> new ImpactSpec(
+                        "768/INITIAL/EFFECTS/T_SPLAT_MELONPULT/T_SPLAT_MELONPULT.PAM",
+                        "animation", plantFoodVisual ? 0.46f : 0.38f, 0.67f);
+                case PEASHOOTER, REPEATER -> new ImpactSpec(
+                        "768/INITIAL/EFFECTS/T_SPLAT_PEA/T_SPLAT_PEA.PAM",
+                        "animation", plantFoodVisual ? 0.34f : 0.30f, 0.84f);
+                default -> null;
+            };
+        }
+        return secondary ? secondaryImpact(spec) : spec;
+    }
+
     private static ImpactSpec secondaryImpact(ImpactSpec spec) {
         if (spec == null) {
             return null;

@@ -50,6 +50,7 @@ import screen.TextureQuality;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -89,6 +90,7 @@ public final class NetworkIZombieScreen implements Screen,
     private final Map<String, Texture> textures = new LinkedHashMap<>();
     private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
     private final Map<Long, ProjectileMotion> projectileMotions = new HashMap<>();
+    private final Set<Long> visibleProjectileImpactIds = new HashSet<>();
     private final Map<Long, PamEnvironmentActor> networkPlantActors = new HashMap<>();
     private final Map<Long, Long> fallbackPlantAttackSequences = new HashMap<>();
     private final Map<Long, Long> fallbackPlantFoodSequences = new HashMap<>();
@@ -811,6 +813,7 @@ public final class NetworkIZombieScreen implements Screen,
             syncFallbackZombies(value);
         }
         syncProjectiles(value);
+        syncProjectileImpacts(value);
         if ("FINISHED".equals(value.status())) {
             finished = true;
             selectedUnit = null;
@@ -971,6 +974,37 @@ public final class NetworkIZombieScreen implements Screen,
                 + sample.heightTiles() * rowCell.height;
         float size = 14f * Math.max(.5f, sample.scale());
         actor.setBounds(x - size * .5f, y - size * .5f, size, size);
+    }
+
+    /** Render server-confirmed splats so both clients see the hit on the same target. */
+    private void syncProjectileImpacts(MatchSnapshot value) {
+        Set<Long> live = value.impacts().stream()
+                .map(MatchSnapshot.ImpactState::id).collect(Collectors.toSet());
+        if (pamPlayer != null) {
+            for (MatchSnapshot.ImpactState impact : value.impacts()) {
+                if (!visibleProjectileImpactIds.add(impact.id())) continue;
+                PlantType source = parsePlant(impact.type());
+                ProjectileAssetCatalog.ImpactSpec spec =
+                        ProjectileAssetCatalog.forNetworkImpact(
+                                source, impact.plantFoodVisual(), impact.secondary());
+                if (spec == null || !pamAssetExists(spec.pamPath())) continue;
+
+                Rectangle board = layout.boardBounds();
+                Rectangle rowCell = layout.cellBounds(impact.row(), 0);
+                float centerX = board.x + (float) impact.x() * layout.cellWidth();
+                float centerY = rowCell.y + rowCell.height * .58f;
+                PamTransientEffectActor splat = new PamTransientEffectActor(
+                        pamPlayer, spec.pamPath(), spec.clip(), spec.scale(),
+                        0f, 0f, spec.durationSeconds());
+                splat.setBounds(
+                        centerX - layout.cellWidth() * .5f,
+                        centerY - layout.cellHeight() * .5f,
+                        layout.cellWidth(), layout.cellHeight());
+                effectLayer.addActor(splat);
+                splat.toFront();
+            }
+        }
+        visibleProjectileImpactIds.retainAll(live);
     }
 
     private void syncNetworkPlants(MatchSnapshot value) {
@@ -1438,5 +1472,6 @@ public final class NetworkIZombieScreen implements Screen,
         for (Texture texture : generatedTextures) texture.dispose();
         textures.clear();
         generatedTextures.clear();
+        visibleProjectileImpactIds.clear();
     }
 }

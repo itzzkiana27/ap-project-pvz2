@@ -27,15 +27,31 @@ public record MatchSnapshot(
         List<BrainState> brains,
         List<PlantState> plants,
         List<ZombieState> zombies,
-        List<ProjectileState> projectiles
+        List<ProjectileState> projectiles,
+        List<ImpactState> impacts
 ) {
     public MatchSnapshot {
         brains = List.copyOf(brains == null ? List.of() : brains);
         plants = List.copyOf(plants == null ? List.of() : plants);
         zombies = List.copyOf(zombies == null ? List.of() : zombies);
         projectiles = List.copyOf(projectiles == null ? List.of() : projectiles);
+        impacts = List.copyOf(impacts == null ? List.of() : impacts);
         plantPrices = Map.copyOf(plantPrices == null ? Map.of() : plantPrices);
         zombiePrices = Map.copyOf(zombiePrices == null ? Map.of() : zombiePrices);
+    }
+
+    /** Backward-compatible constructor for snapshots created before impact events. */
+    public MatchSnapshot(
+            String matchId, int levelNumber, String status, MatchRole winnerRole,
+            long tick, int remainingSeconds, int plantSun, int zombieSun,
+            int plantFood, int redLineColumn, Map<String, Integer> plantPrices,
+            Map<String, Integer> zombiePrices, List<BrainState> brains,
+            List<PlantState> plants, List<ZombieState> zombies,
+            List<ProjectileState> projectiles
+    ) {
+        this(matchId, levelNumber, status, winnerRole, tick, remainingSeconds,
+                plantSun, zombieSun, plantFood, redLineColumn, plantPrices, zombiePrices,
+                brains, plants, zombies, projectiles, List.of());
     }
 
     public JsonObject toJson() {
@@ -69,6 +85,9 @@ public record MatchSnapshot(
             projectileArray.add(projectile.toJson());
         }
         json.add("projectiles", projectileArray);
+        JsonArray impactArray = new JsonArray();
+        for (ImpactState impact : impacts) impactArray.add(impact.toJson());
+        json.add("impacts", impactArray);
         return json;
     }
 
@@ -93,7 +112,10 @@ public record MatchSnapshot(
                 readArray(json, "brains", BrainState::fromJson),
                 readArray(json, "plants", PlantState::fromJson),
                 readArray(json, "zombies", ZombieState::fromJson),
-                readArray(json, "projectiles", ProjectileState::fromJson)
+                readArray(json, "projectiles", ProjectileState::fromJson),
+                json.has("impacts")
+                        ? readArray(json, "impacts", ImpactState::fromJson)
+                        : List.of()
         );
     }
 
@@ -242,6 +264,31 @@ public record MatchSnapshot(
                     optionalBoolean(json, "plantFoodVisual", false),
                     optionalDecimal(json, "velocityXTilesPerSecond", 0.0),
                     optionalDecimal(json, "velocityHeightTilesPerSecond", 0.0));
+        }
+    }
+
+    /** Short-lived authoritative projectile impact used only for synchronized visuals. */
+    public record ImpactState(
+            long id, String type, double x, int row,
+            boolean plantFoodVisual, boolean secondary
+    ) {
+        JsonObject toJson() {
+            JsonObject json = new JsonObject();
+            json.addProperty("id", id);
+            json.addProperty("type", type);
+            json.addProperty("x", x);
+            json.addProperty("row", row);
+            json.addProperty("plantFoodVisual", plantFoodVisual);
+            json.addProperty("secondary", secondary);
+            return json;
+        }
+
+        static ImpactState fromJson(JsonObject json) {
+            return new ImpactState(
+                    longNumber(json, "id"), text(json, "type"),
+                    decimal(json, "x"), number(json, "row"),
+                    optionalBoolean(json, "plantFoodVisual", false),
+                    optionalBoolean(json, "secondary", false));
         }
     }
 
