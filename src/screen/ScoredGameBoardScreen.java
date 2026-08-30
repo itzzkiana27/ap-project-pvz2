@@ -777,12 +777,16 @@ public final class ScoredGameBoardScreen implements Screen {
             int column = Integer.parseInt(parsed[2]);
 
             Tile tile = board.tileAt(column, row);
+            // removeFinishedPlantActors
             PlantInstance current = tile == null ? null
                     : (ROLE_SUPPORT.equals(role) ? tile.getSupportPlant() : tile.getStackedPlant());
+            if (current != null && current.isDead()) {
+                current = null; // dead-but-not-yet-cleared plant counts as gone
+            }
             PlantInstance tracked = placedPlantInstances.get(key);
 
             if (current != null && current == tracked) {
-                continue; // still the same live plant in this slot
+                continue;
             }
 
             PlantType vanishedType = placedPlantTypes.get(key);
@@ -888,9 +892,10 @@ public final class ScoredGameBoardScreen implements Screen {
             int column = Integer.parseInt(parsed[2]);
 
             Tile tile = board.tileAt(column, row);
+            // syncPlantAnimations
             PlantInstance plant = tile == null ? null
                     : (ROLE_SUPPORT.equals(role) ? tile.getSupportPlant() : tile.getStackedPlant());
-            if (plant == null) {
+            if (plant == null || plant.isDead()) {
                 continue; // removeFinishedPlantActors cleans this up next
             }
 

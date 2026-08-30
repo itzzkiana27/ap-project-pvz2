@@ -486,8 +486,12 @@ public class GameEngine implements MowerState {
             zombie.tick(this, deltaSeconds);
         }
         cleanupDeadZombies();
+        cleanupDeadPlants();
 
         for (Plant plant : new ArrayList<>(gameMap.getPlants())) {
+            if (plant.isDead()) {
+                continue; // died earlier this tick (e.g. zombie attack) — no more actions
+            }
             plant.tick(this, deltaSeconds);
         }
         for (Projectile projectile : new ArrayList<>(projectiles)) {

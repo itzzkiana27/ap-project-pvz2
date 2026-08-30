@@ -177,8 +177,7 @@ public final class ScoredGameSession {
     }
     private void tickCombatEngine(TickContext context) {
         long tick = context.getCurrentTick() + 1;
-
-        // Step 1: drop mirrors whose ZombieInstance is already gone.
+// Step 1: drop mirrors whose ZombieInstance is already gone.
         Set<Long> liveIds = new HashSet<>();
         for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
             liveIds.add(zi.getId());
@@ -191,6 +190,26 @@ public final class ScoredGameSession {
                 combatEngine.removeZombie(mirror);
                 it.remove();
                 combatZombieHealthBefore.remove(zombieId);
+            }
+        }
+
+        // NEW — Step 1b: drop combat-mirror plants whose PlantInstance died or was
+        // removed (e.g. ZombieCombatSystem.destroyPlant nulls the tile slot and
+        // drops the PlantInstance from world.getPlants() on a fatal bite, but
+        // never notifies combatEngine). Without this the mirrored real Plant
+        // keeps existing and attacking/firing projectiles from a tile that's
+        // already empty on the board and on screen.
+        for (var it = combatPlants.entrySet().iterator(); it.hasNext(); ) {
+            var entry = it.next();
+            String[] coords = entry.getKey().split(",");
+            int x = Integer.parseInt(coords[0]);
+            int y = Integer.parseInt(coords[1]);
+            var tile = context.getWorld().getBoard().tileAt(x, y);
+            PlantInstance current = tile == null ? null
+                    : (tile.getStackedPlant() != null ? tile.getStackedPlant() : tile.getSupportPlant());
+            if (current == null || current.isDead()) {
+                combatEngine.destroyPlant(entry.getValue(), "removed");
+                it.remove();
             }
         }
 
