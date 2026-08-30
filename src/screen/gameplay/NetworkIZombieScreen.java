@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -77,6 +78,8 @@ public final class NetworkIZombieScreen implements Screen,
     private static final float PROJECTILE_PREDICTION_HORIZON_SECONDS = .14f;
     private static final float PROJECTILE_CORRECTION_SECONDS = .055f;
     private static final String HUD_ROOT = "ui/gameplay/hud/";
+    private static final String WALL_NUT_ATLAS = "PLANTWALLNUT_768_00.PNG";
+    private static final String TALL_NUT_ATLAS = "PLANTTALLNUT_768_00.PNG";
     private static final int NETWORK_PLANT_FOOD_SLOTS = 3;
     private static final String BRAIN_IMAGE_ID =
             "IMAGE_ZOMBIE_POWER_BRAIN_PROJECTILE_POWER_BRAIN_PROJECTILE_112X82";
@@ -98,12 +101,15 @@ public final class NetworkIZombieScreen implements Screen,
     private final Map<Long, ProjectileMotion> projectileMotions = new HashMap<>();
     private final Set<Long> visibleProjectileImpactIds = new HashSet<>();
     private final Map<Long, PamEnvironmentActor> networkPlantActors = new HashMap<>();
+    private final Map<Long, NutPlantFoodArmorActor> networkNutArmorActors = new HashMap<>();
     private final Map<Long, Long> fallbackPlantAttackSequences = new HashMap<>();
     private final Map<Long, Long> fallbackPlantFoodSequences = new HashMap<>();
     private final Map<Long, Long> networkPlantAttackUntilNanos = new HashMap<>();
     private final Map<Long, Long> networkPlantFoodStartedNanos = new HashMap<>();
     private final Map<Long, Integer> networkPlantCombinedHealth = new HashMap<>();
     private final Map<Long, Integer> networkPlantDamageSequences = new HashMap<>();
+    private final Map<Long, Integer> networkPlantArmorHp = new HashMap<>();
+    private final Map<Long, Integer> networkPlantArmorDamageSequences = new HashMap<>();
     private final Map<Long, Image> fallbackZombieActors = new HashMap<>();
     private final Map<Long, Image> fallbackProjectileActors = new HashMap<>();
     private final Map<Integer, Actor> brainActors = new HashMap<>();
@@ -122,6 +128,7 @@ public final class NetworkIZombieScreen implements Screen,
     private SimulationPlantActorManager plantActors;
     private SimulationZombieActorManager zombieActors;
     private Group plantLayer;
+    private Group plantArmorLayer;
     private Group zombieLayer;
     private Group projectileLayer;
     private Group effectLayer;
@@ -208,14 +215,17 @@ public final class NetworkIZombieScreen implements Screen,
         entityLayer.setTouchable(Touchable.disabled);
         stage.addActor(entityLayer);
         plantLayer = fullScreenGroup();
+        plantArmorLayer = fullScreenGroup();
         zombieLayer = fullScreenGroup();
         projectileLayer = fullScreenGroup();
         effectLayer = fullScreenGroup();
         plantLayer.setTouchable(Touchable.disabled);
+        plantArmorLayer.setTouchable(Touchable.disabled);
         zombieLayer.setTouchable(Touchable.disabled);
         projectileLayer.setTouchable(Touchable.disabled);
         effectLayer.setTouchable(Touchable.disabled);
         stage.addActor(plantLayer);
+        stage.addActor(plantArmorLayer);
         stage.addActor(zombieLayer);
         stage.addActor(projectileLayer);
         stage.addActor(effectLayer);
@@ -1506,6 +1516,10 @@ public final class NetworkIZombieScreen implements Screen,
             networkPlantFoodStartedNanos.remove(id);
             networkPlantCombinedHealth.remove(id);
             networkPlantDamageSequences.remove(id);
+            networkPlantArmorHp.remove(id);
+            networkPlantArmorDamageSequences.remove(id);
+            NutPlantFoodArmorActor armorActor = networkNutArmorActors.remove(id);
+            if (armorActor != null) armorActor.remove();
         }
 
         for (MatchSnapshot.PlantState plant : value.plants()) {
@@ -1535,6 +1549,8 @@ public final class NetworkIZombieScreen implements Screen,
                 networkPlantCombinedHealth.put(
                         plant.id(), Math.max(0, plant.hp()) + Math.max(0, plant.armorHp()));
                 networkPlantDamageSequences.put(plant.id(), 0);
+                networkPlantArmorHp.put(plant.id(), Math.max(0, plant.armorHp()));
+                networkPlantArmorDamageSequences.put(plant.id(), 0);
                 actor.setDamageSequence(0);
                 actor.setPlantFoodSequence(safeVisualSequence(plant.plantFoodSequence()));
             }
@@ -1550,11 +1566,10 @@ public final class NetworkIZombieScreen implements Screen,
 
             if (plant.transformed()) {
                 actor.setColor(new Color(.66f, .46f, .80f, .72f));
-            } else if (plant.armorHp() > 0 && plant.maxArmorHp() > 0) {
-                // A subtle warm shell tint keeps network defender PF armor readable
-                // even for Tall-nut, whose supplied PAM has no dedicated PF clips.
-                actor.setColor(new Color(1f, .96f, .68f, 1f));
             } else {
+                // Nut Plant Food armor is a separate authored atlas symbol in the
+                // real game, not a tint on the plant body. Keep the body untouched
+                // and render that metal shell through NutPlantFoodArmorActor below.
                 actor.setColor(Color.WHITE);
             }
 
@@ -1568,6 +1583,17 @@ public final class NetworkIZombieScreen implements Screen,
                 actor.setDamageSequence(damageSequence);
             }
             networkPlantCombinedHealth.put(plant.id(), combinedHealth);
+
+            int currentArmorHp = Math.max(0, plant.armorHp());
+            int previousArmorHp = networkPlantArmorHp.getOrDefault(
+                    plant.id(), currentArmorHp);
+            if (!createdNow && currentArmorHp < previousArmorHp && previousArmorHp > 0) {
+                int armorDamageSequence = networkPlantArmorDamageSequences.getOrDefault(
+                        plant.id(), 0) + 1;
+                networkPlantArmorDamageSequences.put(plant.id(), armorDamageSequence);
+            }
+            networkPlantArmorHp.put(plant.id(), currentArmorHp);
+            syncNetworkNutPlantFoodArmor(plant, type);
 
             long previousAttack = fallbackPlantAttackSequences.getOrDefault(
                     plant.id(), plant.attackSequence());
@@ -1628,6 +1654,85 @@ public final class NetworkIZombieScreen implements Screen,
         }
     }
 
+    /**
+     * Wall-nut/Tall-nut Plant Food armor is stored as hidden symbols in the PAM
+     * atlas. The normal GameplayScreen extracts those exact atlas regions into a
+     * persistent overlay; network mode must do the same because simply switching
+     * the plant PAM to a plantfood clip does not draw the metal shell.
+     */
+    private void syncNetworkNutPlantFoodArmor(
+            MatchSnapshot.PlantState plant, PlantType type
+    ) {
+        boolean supportedNut = type == PlantType.WALL_NUT || type == PlantType.TALL_NUT;
+        if (!supportedNut || plant.armorHp() <= 0 || plant.maxArmorHp() <= 0
+                || pamRoot == null || plantArmorLayer == null) {
+            NutPlantFoodArmorActor old = networkNutArmorActors.remove(plant.id());
+            if (old != null) old.remove();
+            return;
+        }
+
+        NutPlantFoodArmorActor overlay = networkNutArmorActors.get(plant.id());
+        if (overlay == null) {
+            overlay = createNetworkNutPlantFoodArmorActor(type);
+            if (overlay == null) return;
+            networkNutArmorActors.put(plant.id(), overlay);
+            plantArmorLayer.addActor(overlay);
+        }
+
+        Rectangle cell = layout.cellBounds(plant.row(), plant.column());
+        overlay.setBounds(cell.x, cell.y, cell.width, cell.height);
+        overlay.setArmorFraction(plant.armorHp() / (double) Math.max(1, plant.maxArmorHp()));
+        overlay.setDamageSequence(networkPlantArmorDamageSequences.getOrDefault(plant.id(), 0));
+    }
+
+    private NutPlantFoodArmorActor createNetworkNutPlantFoodArmorActor(PlantType type) {
+        if (type == PlantType.WALL_NUT) {
+            Texture atlas = loadPamAtlasTexture(WALL_NUT_ATLAS);
+            if (atlas == null) return null;
+            return new NutPlantFoodArmorActor(
+                    armorFrame(atlas, 1, 123, 77, 89, 137.80f, 102.25f, 120f, 139f),
+                    armorFrame(atlas, 125, 270, 77, 64, 137.90f, 140.50f, 120f, 100f),
+                    armorFrame(atlas, 155, 420, 71, 33, 143.70f, 190.75f, 110f, 51f),
+                    NETWORK_PLANT_PAM_SCALE);
+        }
+        if (type == PlantType.TALL_NUT) {
+            Texture atlas = loadPamAtlasTexture(TALL_NUT_ATLAS);
+            if (atlas == null) return null;
+            return new NutPlantFoodArmorActor(
+                    armorFrame(atlas, 104, 1, 89, 101, 127.00f, 36.95f, 138f, 157f),
+                    armorFrame(atlas, 104, 104, 88, 90, 127.00f, 52.80f, 137f, 141f),
+                    armorFrame(atlas, 1, 281, 89, 79, 127.05f, 71.00f, 138f, 123f),
+                    NETWORK_PLANT_PAM_SCALE);
+        }
+        return null;
+    }
+
+    private NutPlantFoodArmorActor.ArmorFrame armorFrame(
+            Texture atlas, int x, int y, int width, int height,
+            float pamX, float pamY, float logicalWidth, float logicalHeight
+    ) {
+        return new NutPlantFoodArmorActor.ArmorFrame(
+                new TextureRegion(atlas, x, y, width, height),
+                pamX, pamY, logicalWidth, logicalHeight);
+    }
+
+    private Texture loadPamAtlasTexture(String fileName) {
+        if (pamRoot == null || fileName == null) return null;
+        String cacheKey = "__pam_atlas__/" + fileName;
+        Texture cached = textures.get(cacheKey);
+        if (cached != null) return cached;
+        FileHandle atlasFile = pamRoot.child("ATLASES").child(fileName);
+        if (!atlasFile.exists()) {
+            Gdx.app.error("NetworkIZombieScreen",
+                    "Missing Plant Food armor atlas: " + atlasFile.path());
+            return null;
+        }
+        Texture texture = new Texture(atlasFile);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        textures.put(cacheKey, texture);
+        return texture;
+    }
+
     private double networkPlantFoodElapsedSeconds(
             MatchSnapshot value, MatchSnapshot.PlantState plant, long nowNanos
     ) {
@@ -1649,12 +1754,6 @@ public final class NetworkIZombieScreen implements Screen,
     private static String networkPlantRestingClip(
             PlantType type, MatchSnapshot.PlantState plant
     ) {
-        if (type == PlantType.WALL_NUT && plant.armorHp() > 0 && plant.maxArmorHp() > 0) {
-            double armorRatio = plant.armorHp() / (double) plant.maxArmorHp();
-            if (armorRatio > .66) return "plantfood";
-            if (armorRatio > .33) return "plantfood2";
-            return "plantfood3";
-        }
         double hpRatio = plant.maxHp() <= 0
                 ? 0.0 : plant.hp() / (double) plant.maxHp();
         String damage = PlantAnimationCatalog.damageStageClip(type, hpRatio);
