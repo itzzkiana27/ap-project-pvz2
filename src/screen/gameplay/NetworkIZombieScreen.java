@@ -84,6 +84,8 @@ public final class NetworkIZombieScreen implements Screen,
             "768/FULL/ZOMBIE/POWER_BRAIN_PROJECTILE/POWER_BRAIN_PROJECTILE.PAM";
     private static final String BRAIN_EFFECT_PAM =
             "768/FULL/EFFECTS/BRAIN_EFFECT/BRAIN_EFFECT.PAM";
+    private static final String PLANT_FOOD_FX_PAM =
+            "768/INITIAL/EFFECTS/PLANTFOOD_FX/PLANTFOOD_FX.PAM";
     private static final String HIGHLIGHT_PAM =
             "768/INITIAL/ZEN_GARDEN/HIGHLIGHT/HIGHLIGHT.PAM";
 
@@ -136,6 +138,8 @@ public final class NetworkIZombieScreen implements Screen,
     private Image plantFoodCursor;
     private PamEnvironmentActor toolHoverHighlight;
     private Image toolHoverFallback;
+    private PamEnvironmentActor placementHoverHighlight;
+    private Image placementHoverFallback;
     private Label roleLabel;
     private Label timeLabel;
     private Label sunLabel;
@@ -223,6 +227,7 @@ public final class NetworkIZombieScreen implements Screen,
             zombieActors = new SimulationZombieActorManager(zombieLayer, layout, pamPlayer);
         }
         stage.addActor(buildToolTargetLayer());
+        stage.addActor(buildPlacementTargetLayer());
 
         boardInput = fullScreenGroup();
         boardInput.setTouchable(Touchable.enabled);
@@ -446,6 +451,147 @@ public final class NetworkIZombieScreen implements Screen,
         return layer;
     }
 
+    private Group buildPlacementTargetLayer() {
+        Group layer = fullScreenGroup();
+        layer.setTouchable(Touchable.disabled);
+
+        if (pamPlayer != null && pamAssetExists(HIGHLIGHT_PAM)) {
+            placementHoverHighlight = new PamEnvironmentActor(
+                    pamPlayer, HIGHLIGHT_PAM, "hover", .47f, 0f, 0f);
+            placementHoverHighlight.setTouchable(Touchable.disabled);
+            placementHoverHighlight.setVisible(false);
+            layer.addActor(placementHoverHighlight);
+        } else {
+            placementHoverFallback = new Image(whiteTexture);
+            placementHoverFallback.setTouchable(Touchable.disabled);
+            placementHoverFallback.setVisible(false);
+            layer.addActor(placementHoverFallback);
+        }
+        return layer;
+    }
+
+    private void updatePlacementTargetHover() {
+        if (toolMode != ToolMode.NONE || selectedUnit == null || !canAct() || stage == null) {
+            hidePlacementTargetHover();
+            return;
+        }
+
+        Vector2 pointer = stage.getViewport().unproject(
+                new Vector2(Gdx.input.getX(), Gdx.input.getY()));
+        int[] cell = layout.screenToCell(pointer.x, pointer.y);
+        if (cell[0] < 0) {
+            hidePlacementTargetHover();
+            return;
+        }
+
+        int row = cell[0];
+        int column = cell[1];
+        PlacementValidation validation = validatePlacement(row, column);
+        Rectangle bounds = layout.cellBounds(row, column);
+        Color color = validation.valid()
+                ? new Color(.42f, 1f, .48f, .92f)
+                : new Color(1f, .24f, .20f, .86f);
+
+        if (placementHoverHighlight != null) {
+            placementHoverHighlight.setBounds(bounds.x, bounds.y, bounds.width, bounds.height);
+            placementHoverHighlight.setColor(color);
+            placementHoverHighlight.setVisible(true);
+            placementHoverHighlight.toFront();
+        }
+        if (placementHoverFallback != null) {
+            placementHoverFallback.setBounds(bounds.x + 3f, bounds.y + 3f,
+                    bounds.width - 6f, bounds.height - 6f);
+            placementHoverFallback.setColor(color.r, color.g, color.b, .28f);
+            placementHoverFallback.setVisible(true);
+            placementHoverFallback.toFront();
+        }
+        if (dragGhost != null) {
+            dragGhost.setColor(validation.valid()
+                    ? new Color(1f, 1f, 1f, .82f)
+                    : new Color(1f, .48f, .44f, .72f));
+        }
+    }
+
+    private void hidePlacementTargetHover() {
+        if (placementHoverHighlight != null) placementHoverHighlight.setVisible(false);
+        if (placementHoverFallback != null) placementHoverFallback.setVisible(false);
+        if (dragGhost != null) dragGhost.setColor(1f, 1f, 1f, .82f);
+    }
+
+    private PlacementValidation validatePlacement(int row, int column) {
+        if (snapshot == null || selectedUnit == null) {
+            return new PlacementValidation(false, "SELECT A UNIT FIRST");
+        }
+        if (row < 0 || row >= BattlefieldLayout.ROWS
+                || column < 0 || column >= BattlefieldLayout.COLUMNS) {
+            return new PlacementValidation(false, "DROP ON THE LAWN");
+        }
+
+        if (assignment.role() == MatchRole.PLANTS) {
+            PlantType type = parsePlant(selectedUnit);
+            if (type == null || !snapshot.plantPrices().containsKey(type.name())) {
+                return new PlacementValidation(false, "THAT PLANT IS NOT AVAILABLE");
+            }
+            if (column >= snapshot.redLineColumn()) {
+                return new PlacementValidation(false, "PLANTS MUST STAY LEFT OF THE RED LINE");
+            }
+            boolean occupied = snapshot.plants().stream()
+                    .anyMatch(plant -> plant.row() == row && plant.column() == column);
+            if (occupied) {
+                return new PlacementValidation(false, "THAT TILE ALREADY HAS A PLANT");
+            }
+            int cost = snapshot.plantPrices().getOrDefault(type.name(), Integer.MAX_VALUE);
+            if (snapshot.plantSun() < cost) {
+                return new PlacementValidation(false, "NOT ENOUGH PLANT SUN");
+            }
+            return new PlacementValidation(true, "READY");
+        }
+
+        ZombieType type = parseZombie(selectedUnit);
+        if (type == null || !snapshot.zombiePrices().containsKey(type.name())) {
+            return new PlacementValidation(false, "THAT ZOMBIE IS NOT AVAILABLE");
+        }
+        if (column < snapshot.redLineColumn()) {
+            return new PlacementValidation(false, "ZOMBIES MUST START ON OR RIGHT OF THE RED LINE");
+        }
+        int cost = snapshot.zombiePrices().getOrDefault(type.name(), Integer.MAX_VALUE);
+        if (snapshot.zombieSun() < cost) {
+            return new PlacementValidation(false, "NOT ENOUGH ZOMBIE SUN");
+        }
+        return new PlacementValidation(true, "READY");
+    }
+
+    private void flashPlacementResult(int row, int column, boolean success) {
+        if (row < 0 || row >= BattlefieldLayout.ROWS
+                || column < 0 || column >= BattlefieldLayout.COLUMNS) return;
+        Rectangle bounds = layout.cellBounds(row, column);
+        Image flash = new Image(whiteTexture);
+        flash.setTouchable(Touchable.disabled);
+        flash.setBounds(bounds.x + 4f, bounds.y + 4f,
+                bounds.width - 8f, bounds.height - 8f);
+        flash.setColor(success
+                ? new Color(.35f, 1f, .42f, .35f)
+                : new Color(1f, .18f, .14f, .42f));
+        flash.addAction(Actions.sequence(
+                Actions.fadeOut(success ? .25f : .38f),
+                Actions.removeActor()));
+        effectLayer.addActor(flash);
+        flash.toFront();
+    }
+
+    private void rejectPlacement(int row, int column, String message) {
+        actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+        actionLabel.setText(message == null ? "INVALID PLACEMENT" : message);
+        flashPlacementResult(row, column, false);
+        if (dragGhost != null) {
+            dragGhost.clearActions();
+            dragGhost.addAction(Actions.sequence(
+                    Actions.moveBy(-7f, 0f, .045f),
+                    Actions.moveBy(14f, 0f, .09f),
+                    Actions.moveBy(-7f, 0f, .045f)));
+        }
+    }
+
     /**
      * Mirrors Adventure's targeting feedback for the network-only tools. A valid
      * plant target is highlighted in the tool's color; empty/invalid cells are
@@ -469,10 +615,11 @@ public final class NetworkIZombieScreen implements Screen,
 
         int row = cell[0];
         int column = cell[1];
-        boolean hasPlant = snapshot != null && snapshot.plants().stream()
-                .anyMatch(plant -> plant.row() == row && plant.column() == column);
-        boolean valid = hasPlant && (toolMode != ToolMode.PLANT_FOOD
-                || snapshot.plantFood() > 0);
+        MatchSnapshot.PlantState targetPlant = snapshot == null ? null : snapshot.plants().stream()
+                .filter(plant -> plant.row() == row && plant.column() == column)
+                .findFirst().orElse(null);
+        boolean valid = targetPlant != null && (toolMode != ToolMode.PLANT_FOOD
+                || (snapshot.plantFood() > 0 && !targetPlant.transformed()));
         Rectangle bounds = layout.cellBounds(row, column);
 
         Color color;
@@ -734,20 +881,33 @@ public final class NetworkIZombieScreen implements Screen,
             return;
         }
         if (selectedUnit == null) {
+            actionLabel.setColor(GOLD);
             actionLabel.setText("SELECT A UNIT FIRST");
             return;
         }
+
+        PlacementValidation validation = validatePlacement(row, column);
+        if (!validation.valid()) {
+            rejectPlacement(row, column, validation.message());
+            return;
+        }
+
+        String unitToken = selectedUnit;
         var request = assignment.role() == MatchRole.PLANTS
-                ? network.placePlant(assignment.matchId(), selectedUnit, column, row)
-                : network.placeZombie(assignment.matchId(), selectedUnit, column, row);
+                ? network.placePlant(assignment.matchId(), unitToken, column, row)
+                : network.placeZombie(assignment.matchId(), unitToken, column, row);
         request.whenComplete((updated, failure) -> post(() -> {
             if (failure != null) {
-                actionLabel.setText(message(failure).toUpperCase(Locale.ROOT));
-                actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+                rejectPlacement(row, column, message(failure).toUpperCase(Locale.ROOT));
             } else {
                 actionLabel.setColor(GOLD);
-                actionLabel.setText(readable(selectedUnit) + " DEPLOYED");
+                actionLabel.setText(readable(unitToken) + " DEPLOYED");
+                flashPlacementResult(row, column, true);
+                selectedUnit = null;
+                removeDragGhost();
+                hidePlacementTargetHover();
                 applySnapshot(updated);
+                syncRoleSeedBank();
             }
         }));
     }
@@ -781,17 +941,36 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private void submitTool(int column, int row) {
+        MatchSnapshot.PlantState target = snapshot == null ? null : snapshot.plants().stream()
+                .filter(plant -> plant.row() == row && plant.column() == column)
+                .findFirst().orElse(null);
+        if (target == null) {
+            rejectPlacement(row, column, "THERE IS NO PLANT ON THAT TILE");
+            return;
+        }
+        if (toolMode == ToolMode.PLANT_FOOD) {
+            if (snapshot.plantFood() <= 0) {
+                rejectPlacement(row, column, "NO PLANT FOOD");
+                return;
+            }
+            if (target.transformed()) {
+                rejectPlacement(row, column, "A TRANSFORMED PLANT CANNOT USE PLANT FOOD");
+                return;
+            }
+        }
+
         var request = toolMode == ToolMode.SHOVEL
                 ? network.shovelPlant(assignment.matchId(), column, row)
                 : network.usePlantFood(assignment.matchId(), column, row);
         request.whenComplete((updated, failure) -> post(() -> {
             if (failure != null) {
-                actionLabel.setText(message(failure).toUpperCase(Locale.ROOT));
-                actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+                rejectPlacement(row, column, message(failure).toUpperCase(Locale.ROOT));
                 return;
             }
             toolMode = ToolMode.NONE;
             updateToolButtonState();
+            hideToolTargetHover();
+            flashPlacementResult(row, column, true);
             actionLabel.setColor(GOLD);
             actionLabel.setText("ACTION APPLIED");
             applySnapshot(updated);
@@ -800,6 +979,12 @@ public final class NetworkIZombieScreen implements Screen,
 
     @Override public boolean onDragStart(PlantType type) {
         if (!canAct() || assignment.role() != MatchRole.PLANTS) return false;
+        int cost = snapshot.plantPrices().getOrDefault(type.name(), Integer.MAX_VALUE);
+        if (snapshot.plantSun() < cost) {
+            actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+            actionLabel.setText("NOT ENOUGH PLANT SUN");
+            return false;
+        }
         clearToolSelection();
         selectedUnit = type.name();
         createDragGhost(PlantIconCatalog.assetPath(type));
@@ -844,9 +1029,9 @@ public final class NetworkIZombieScreen implements Screen,
 
     private void createDragGhost(String asset) {
         removeDragGhost();
-        dragGhost = image(asset, roleColor());
+        dragGhost = image(asset, Color.WHITE);
         dragGhost.setTouchable(Touchable.disabled);
-        dragGhost.getColor().a = .72f;
+        dragGhost.setColor(1f, 1f, 1f, .82f);
         dragGhost.setSize(100f, 100f);
         stage.addActor(dragGhost);
     }
@@ -856,10 +1041,17 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private void finishDrag(String type, float stageX, float stageY) {
-        removeDragGhost();
         selectedUnit = type;
         int[] cell = layout.screenToCell(stageX, stageY);
-        if (cell[0] >= 0) handleBoardClick(stageX, stageY);
+        if (cell[0] < 0) {
+            actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+            actionLabel.setText("DROP ON THE LAWN");
+            removeDragGhost();
+            hidePlacementTargetHover();
+            return;
+        }
+        removeDragGhost();
+        handleBoardClick(stageX, stageY);
     }
 
     private void removeDragGhost() {
@@ -1159,6 +1351,23 @@ public final class NetworkIZombieScreen implements Screen,
         return fallback;
     }
 
+    private void spawnPlantFoodEffect(int row, int column) {
+        if (pamPlayer == null || entityLayer == null || !pamAssetExists(PLANT_FOOD_FX_PAM)) {
+            return;
+        }
+        Rectangle cell = layout.cellBounds(row, column);
+        float width = cell.width * 1.28f;
+        float height = cell.height * 1.42f;
+        PamTransientEffectActor effect = new PamTransientEffectActor(
+                pamPlayer, PLANT_FOOD_FX_PAM, "plantfood", .43f, 0f, 3f, 2.5f);
+        effect.setBounds(
+                cell.x + (cell.width - width) * .5f,
+                cell.y + (cell.height - height) * .5f,
+                width, height);
+        entityLayer.addActor(effect);
+        effect.toBack();
+    }
+
     private void spawnBrainEffect(float x, float y, float width, float height) {
         if (pamPlayer == null || !pamAssetExists(BRAIN_EFFECT_PAM)) return;
         PamTransientEffectActor effect = new PamTransientEffectActor(
@@ -1366,6 +1575,7 @@ public final class NetworkIZombieScreen implements Screen,
                     plant.id(), plant.plantFoodSequence());
 
             if (!createdNow && plant.plantFoodSequence() > previousFood) {
+                spawnPlantFoodEffect(plant.row(), plant.column());
                 actor.clearActions();
                 actor.setPlantFoodSequence(safeVisualSequence(plant.plantFoodSequence()));
                 // Keep this map only as a local fallback for old snapshots. New
@@ -1718,6 +1928,8 @@ public final class NetworkIZombieScreen implements Screen,
         private record Sample(int row, float x, float heightTiles, float scale) { }
     }
 
+    private record PlacementValidation(boolean valid, String message) { }
+
     private enum ToolMode { NONE, SHOVEL, PLANT_FOOD }
 
     private void detachListeners() {
@@ -1752,6 +1964,7 @@ public final class NetworkIZombieScreen implements Screen,
         }
 
         updateProjectileInterpolation();
+        updatePlacementTargetHover();
         updateToolTargetHover();
         updateToolCursor();
         stage.act(delta);

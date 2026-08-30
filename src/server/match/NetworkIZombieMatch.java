@@ -455,8 +455,12 @@ public final class NetworkIZombieMatch {
         switch (plant.type) {
             case WALL_NUT -> applyNutFood(plant, 4_000);
             case TALL_NUT -> applyNutFood(plant, 8_000);
-            case CABBAGE_PULT -> schedulePlantFoodLobs(plant, 5, 2.0, 1.18);
-            case MELON_PULT -> schedulePlantFoodLobs(plant, 5, 2.0, 1.48);
+            // Match the corrected local-game LobberBehavior exactly: Plant Food
+            // immediately chooses up to five random live targets and launches
+            // double-damage authored food projectiles. The projectile itself still
+            // starts at the plant muzzle, so the client can present the PAM cleanly.
+            case CABBAGE_PULT -> executePlantFoodLobs(plant, 5, 2.0, 1.18);
+            case MELON_PULT -> executePlantFoodLobs(plant, 5, 2.0, 1.48);
             case BONK_CHOY -> {
                 plant.pfActive = true;
                 plant.pfStartTick = tick;
@@ -465,10 +469,11 @@ public final class NetworkIZombieMatch {
                 plant.pfBonkHitsEmitted = 0;
             }
             case SNOW_PEA -> {
+                // Local ShooterBehavior freezes the lane immediately, then starts
+                // the delayed pea barrage. Keep online gameplay identical.
+                freezePlantFoodLane(plant);
                 startShooterFood(plant, 60, 0);
-                // The lane-freeze is authored at the end of plantfood_on rather
-                // than on the button-press frame. Delay the server effect too.
-                plant.pfFreezeLanePending = true;
+                plant.pfFreezeLanePending = false;
             }
             case REPEATER -> startShooterFood(plant, 90, plant.stats.damage() * 20);
             case PEASHOOTER -> startShooterFood(plant, 60, 0);
@@ -646,9 +651,12 @@ public final class NetworkIZombieMatch {
             if (target.type != ZombieType.PARASOL_ZOMBIE) {
                 damageZombie(target, projectile.damage, false, projectile.type);
                 if (projectile.type == PlantType.MELON_PULT) {
-                    // Melon splash follows the impact's damage budget too, so
-                    // Plant Food giant melons keep the canonical 50% splash ratio.
-                    int splash = Math.max(1, projectile.damage / 2);
+                    // Match local LobberBehavior's AreaEffect. Normal melons splash
+                    // for half their primary damage. Plant Food doubles only the
+                    // direct hit; the authored AreaEffect was built before that
+                    // multiplier, so its splash remains one quarter of the PF hit.
+                    int splash = Math.max(1, projectile.plantFoodVisual
+                            ? projectile.damage / 4 : projectile.damage / 2);
                     for (ZombieUnit nearby : zombies) {
                         if (nearby == target || nearby.hp <= 0) continue;
                         if (Math.abs(nearby.row - target.row) <= 1

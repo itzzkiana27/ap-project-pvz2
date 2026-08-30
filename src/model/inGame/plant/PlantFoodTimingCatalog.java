@@ -3,12 +3,12 @@ package model.inGame.plant;
 import model.enums.PlantType;
 
 /**
- * Shared authored timing for the Plant Food animations used by network I, Zombie.
+ * Shared Plant Food timing used by network I, Zombie.
  *
- * <p>The server stays authoritative for damage/projectiles, but schedules those
- * effects against the same PAM timing the clients present. Values here come from
- * the supplied plant PAM clips (30 FPS durations) and the already-authored normal
- * attack release point in {@link PlantAttackTimingCatalog}.</p>
+ * <p>Gameplay delays/durations mirror the corrected local {@link ShooterBehavior}
+ * plans, while presentation durations continue to follow the supplied PAM clips.
+ * Keeping those concepts separate prevents network balance/behavior from drifting
+ * merely because an authored animation is slightly shorter or longer.</p>
  */
 public final class PlantFoodTimingCatalog {
     private PlantFoodTimingCatalog() {
@@ -19,7 +19,7 @@ public final class PlantFoodTimingCatalog {
         if (type == null) return 0.0;
         return switch (type) {
             case REPEATER -> 0.40;
-            case SNOW_PEA -> 1.10;
+            case SNOW_PEA -> 0.65;
             default -> 0.0;
         };
     }
@@ -29,7 +29,7 @@ public final class PlantFoodTimingCatalog {
         if (type == null) return 0.0;
         return switch (type) {
             case PEASHOOTER -> 3.00;
-            case REPEATER -> 2.4333;
+            case REPEATER -> 2.60;
             case SNOW_PEA -> 3.00;
             default -> 0.0;
         };
