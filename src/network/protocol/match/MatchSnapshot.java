@@ -136,7 +136,7 @@ public record MatchSnapshot(
     public record PlantState(
             long id, String type, int column, int row, int hp, int maxHp,
             int armorHp, int maxArmorHp,
-            long attackSequence, long plantFoodSequence,
+            long attackSequence, long plantFoodSequence, long plantFoodActivatedTick,
             boolean transformed, long transformedBy, List<String> flags
     ) {
         public PlantState {
@@ -149,7 +149,7 @@ public record MatchSnapshot(
                 long attackSequence, long plantFoodSequence
         ) {
             this(id, type, column, row, hp, maxHp, 0, 0,
-                    attackSequence, plantFoodSequence, false, -1L, List.of());
+                    attackSequence, plantFoodSequence, -1L, false, -1L, List.of());
         }
 
         JsonObject toJson() {
@@ -159,6 +159,7 @@ public record MatchSnapshot(
             json.addProperty("maxArmorHp", maxArmorHp);
             json.addProperty("attackSequence", attackSequence);
             json.addProperty("plantFoodSequence", plantFoodSequence);
+            json.addProperty("plantFoodActivatedTick", plantFoodActivatedTick);
             json.addProperty("transformed", transformed);
             json.addProperty("transformedBy", transformedBy);
             json.add("flags", stringsToJson(flags));
@@ -173,6 +174,7 @@ public record MatchSnapshot(
                     optionalNumber(json, "maxArmorHp", 0),
                     json.has("attackSequence") ? longNumber(json, "attackSequence") : 0L,
                     json.has("plantFoodSequence") ? longNumber(json, "plantFoodSequence") : 0L,
+                    optionalLong(json, "plantFoodActivatedTick", -1L),
                     optionalBoolean(json, "transformed", false),
                     optionalLong(json, "transformedBy", -1L),
                     readStrings(json, "flags"));

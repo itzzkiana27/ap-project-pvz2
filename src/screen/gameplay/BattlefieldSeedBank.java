@@ -1,5 +1,6 @@
 package screen.gameplay;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -30,6 +31,7 @@ public final class BattlefieldSeedBank {
     private static final float LEFT_X = 14f;
     private static final float ROW_GAP = 8f;
     private static final float DRAG_THRESHOLD = 6f;
+    private static final Color DISABLED_SHADE = new Color(.05f, .07f, .09f, .58f);
 
 
     public interface SeedDragHandler {
@@ -117,6 +119,7 @@ public final class BattlefieldSeedBank {
         stack.add(content);
 
         Image lockedTint = new Image(lockedTintTexture);
+        lockedTint.setColor(DISABLED_SHADE);
         lockedTint.setVisible(false);
         lockedTint.setTouchable(Touchable.disabled);
         stack.add(lockedTint);
@@ -217,6 +220,9 @@ public final class BattlefieldSeedBank {
             boolean affordable = sun >= costByType.get(type);
             boolean cooling = onCooldown.test(type);
 
+            Stack card = entry.getValue();
+            card.setColor(affordable && !cooling ? Color.WHITE : new Color(.86f, .88f, .92f, 1f));
+
             Image lockedTint = lockedTintByType.get(type);
             if (lockedTint != null) {
                 lockedTint.setVisible(!affordable || cooling);
@@ -229,11 +235,13 @@ public final class BattlefieldSeedBank {
                 if (cooling && remaining > 0.0) {
                     cooldown.setText(String.format(java.util.Locale.ROOT, "%.1fs", remaining));
                 }
+                cooldown.toFront();
             }
 
             Label boost = boostLabelsByType.get(type);
             if (boost != null) {
                 boost.setVisible(boosted.test(type));
+                boost.toFront();
             }
         }
     }

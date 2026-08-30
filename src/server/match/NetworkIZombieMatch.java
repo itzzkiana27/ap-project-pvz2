@@ -5,6 +5,7 @@ import model.enums.ZombieType;
 import model.miniGame.IZombie;
 import model.miniGame.IZombieLevelRules;
 import model.inGame.plant.PlantAttackTimingCatalog;
+import model.inGame.plant.PlantFoodTimingCatalog;
 import network.protocol.ProtocolErrorCode;
 import network.protocol.match.MatchSnapshot;
 import network.protocol.matchmaking.MatchRole;
@@ -174,6 +175,7 @@ public final class NetworkIZombieMatch {
         if (plantFood <= 0) throw invalid("No plant food remains.");
         plantFood--;
         plant.plantFoodSequence++;
+        plant.plantFoodActivatedTick = tick;
         plant.pendingMeleeHitTick = -1L;
         plant.pendingMeleeTargetId = -1L;
         applyPlantFood(plant);
@@ -245,7 +247,7 @@ public final class NetworkIZombieMatch {
                 .map(unit -> new MatchSnapshot.PlantState(
                         unit.id, unit.type.name(), unit.column, unit.row,
                         unit.hp, unit.stats.hp(), unit.armor, unit.maxArmor,
-                        unit.attackSequence, unit.plantFoodSequence,
+                        unit.attackSequence, unit.plantFoodSequence, unit.plantFoodActivatedTick,
                         unit.transformed, unit.transformedBy,
                         List.copyOf(unit.flags)))
                 .toList();
@@ -382,6 +384,20 @@ public final class NetworkIZombieMatch {
                 advanceBonkPlantFood(plant);
                 continue;
             }
+            if (plant.pfLobVolleyPending || plant.type == PlantType.CABBAGE_PULT
+                    || plant.type == PlantType.MELON_PULT) {
+                if (plant.pfLobVolleyPending && tick >= plant.pfLobReleaseTick) {
+                    executePlantFoodLobs(plant, plant.pfLobCount,
+                            plant.pfLobDamageMultiplier, plant.pfLobScale);
+                    plant.pfLobVolleyPending = false;
+                }
+                if (tick >= plant.pfEndTick) finishPlantFoodBurst(plant);
+                continue;
+            }
+            if (plant.pfFreezeLanePending && tick >= plant.pfStartTick) {
+                freezePlantFoodLane(plant);
+                plant.pfFreezeLanePending = false;
+            }
             if (tick < plant.pfStartTick || plant.pfShotsRemaining <= 0) {
                 if (plant.pfShotsRemaining <= 0 && tick >= plant.pfEndTick) {
                     finishPlantFoodBurst(plant);
@@ -439,26 +455,23 @@ public final class NetworkIZombieMatch {
         switch (plant.type) {
             case WALL_NUT -> applyNutFood(plant, 4_000);
             case TALL_NUT -> applyNutFood(plant, 8_000);
-            case CABBAGE_PULT -> launchPlantFoodLobs(plant, 5, 2.0, 1.18);
-            case MELON_PULT -> launchPlantFoodLobs(plant, 5, 2.0, 1.48);
+            case CABBAGE_PULT -> schedulePlantFoodLobs(plant, 5, 2.0, 1.18);
+            case MELON_PULT -> schedulePlantFoodLobs(plant, 5, 2.0, 1.48);
             case BONK_CHOY -> {
                 plant.pfActive = true;
                 plant.pfStartTick = tick;
-                plant.pfEndTick = tick + 2L * TICKS_PER_SECOND;
+                plant.pfEndTick = tick + PlantFoodTimingCatalog.ticks(
+                        2.0, TICKS_PER_SECOND);
                 plant.pfBonkHitsEmitted = 0;
             }
             case SNOW_PEA -> {
-                for (ZombieUnit zombie : zombies) {
-                    if (zombie.hp > 0 && zombie.row == plant.row) {
-                        zombie.frozenUntilTick = Math.max(
-                                zombie.frozenUntilTick, tick + 2L * TICKS_PER_SECOND);
-                    }
-                }
-                startShooterFood(plant, 60, 7, 30, 0);
+                startShooterFood(plant, 60, 0);
+                // The lane-freeze is authored at the end of plantfood_on rather
+                // than on the button-press frame. Delay the server effect too.
+                plant.pfFreezeLanePending = true;
             }
-            case REPEATER -> startShooterFood(plant, 90, 4, 26,
-                    plant.stats.damage() * 20);
-            case PEASHOOTER -> startShooterFood(plant, 60, 0, 30, 0);
+            case REPEATER -> startShooterFood(plant, 90, plant.stats.damage() * 20);
+            case PEASHOOTER -> startShooterFood(plant, 60, 0);
             default -> {
                 // All plants in the three network pools are handled above.
                 plant.hp = Math.min(plant.stats.hp(), plant.hp + plant.stats.hp() / 3);
@@ -473,14 +486,25 @@ public final class NetworkIZombieMatch {
         plant.flags.add("PLANT_FOOD_ARMOR_ACTIVE");
     }
 
-    private void startShooterFood(
-            PlantUnit plant, int shots, int delayTicks, int durationTicks, int giantDamage
-    ) {
+    private void startShooterFood(PlantUnit plant, int shots, int giantDamage) {
+        int delayTicks = PlantFoodTimingCatalog.ticks(
+                PlantFoodTimingCatalog.barrageDelaySeconds(plant.type), TICKS_PER_SECOND);
+        int durationTicks = PlantFoodTimingCatalog.ticks(
+                PlantFoodTimingCatalog.barrageDurationSeconds(plant.type), TICKS_PER_SECOND);
         plant.pfActive = true;
         plant.pfStartTick = tick + delayTicks;
-        plant.pfEndTick = plant.pfStartTick + durationTicks - 1L;
+        plant.pfEndTick = plant.pfStartTick + Math.max(1, durationTicks) - 1L;
         plant.pfShotsRemaining = shots;
         plant.pfGiantDamage = giantDamage;
+    }
+
+    private void freezePlantFoodLane(PlantUnit plant) {
+        for (ZombieUnit zombie : zombies) {
+            if (zombie.hp > 0 && zombie.row == plant.row) {
+                zombie.frozenUntilTick = Math.max(
+                        zombie.frozenUntilTick, tick + 2L * TICKS_PER_SECOND);
+            }
+        }
     }
 
     private void finishPlantFoodBurst(PlantUnit plant) {
@@ -488,11 +512,28 @@ public final class NetworkIZombieMatch {
         plant.pfShotsRemaining = 0;
         plant.pfGiantDamage = 0;
         plant.pfBonkHitsEmitted = 0;
+        plant.pfFreezeLanePending = false;
+        plant.pfLobVolleyPending = false;
+        plant.pfLobCount = 0;
         plant.nextAttackTick = Math.max(plant.nextAttackTick,
                 tick + Math.max(1, plant.stats.attackIntervalTicks()));
     }
 
-    private void launchPlantFoodLobs(
+    private void schedulePlantFoodLobs(
+            PlantUnit plant, int count, double damageMultiplier, double scale
+    ) {
+        plant.pfActive = true;
+        plant.pfLobVolleyPending = true;
+        plant.pfLobCount = count;
+        plant.pfLobDamageMultiplier = damageMultiplier;
+        plant.pfLobScale = scale;
+        plant.pfLobReleaseTick = tick + PlantFoodTimingCatalog.ticks(
+                PlantFoodTimingCatalog.lobVolleyReleaseSeconds(plant.type), TICKS_PER_SECOND);
+        plant.pfEndTick = tick + PlantFoodTimingCatalog.ticks(
+                PlantFoodTimingCatalog.presentationDurationSeconds(plant.type), TICKS_PER_SECOND);
+    }
+
+    private void executePlantFoodLobs(
             PlantUnit plant, int count, double damageMultiplier, double scale
     ) {
         List<ZombieUnit> candidates = zombies.stream()
@@ -1043,6 +1084,7 @@ public final class NetworkIZombieMatch {
         private long nextAttackTick;
         private long attackSequence;
         private long plantFoodSequence;
+        private long plantFoodActivatedTick = -1L;
         private boolean transformed;
         private long transformedBy = -1L;
         private boolean pfActive;
@@ -1051,6 +1093,12 @@ public final class NetworkIZombieMatch {
         private int pfShotsRemaining;
         private int pfGiantDamage;
         private int pfBonkHitsEmitted;
+        private boolean pfFreezeLanePending;
+        private boolean pfLobVolleyPending;
+        private long pfLobReleaseTick;
+        private int pfLobCount;
+        private double pfLobDamageMultiplier;
+        private double pfLobScale;
         private long pendingMeleeTargetId = -1L;
         private long pendingMeleeHitTick = -1L;
 

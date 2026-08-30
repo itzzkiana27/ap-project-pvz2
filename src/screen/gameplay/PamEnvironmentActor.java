@@ -104,6 +104,19 @@ public final class PamEnvironmentActor extends Actor {
         }
     }
 
+    /**
+     * Starts a clip at an authoritative timeline offset. Used by network Plant
+     * Food so the opponent does not restart the animation late merely because
+     * the activation was first observed one snapshot after the server tick.
+     */
+    public void restartClipAt(String clip, float secondsIntoClip) {
+        if (clip == null) return;
+        this.clip = clip;
+        this.stateTime = Math.max(0f, secondsIntoClip);
+        this.failed = false;
+        this.idleMode = false;
+    }
+
     /** Restarts a one-shot clip even when it is already the active clip. */
     public void restartClip(String clip) {
         if (clip == null) {

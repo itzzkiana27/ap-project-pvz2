@@ -9,6 +9,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
@@ -76,6 +77,7 @@ public final class NetworkIZombieScreen implements Screen,
     private static final float PROJECTILE_PREDICTION_HORIZON_SECONDS = .14f;
     private static final float PROJECTILE_CORRECTION_SECONDS = .055f;
     private static final String HUD_ROOT = "ui/gameplay/hud/";
+    private static final int NETWORK_PLANT_FOOD_SLOTS = 3;
     private static final String BRAIN_IMAGE_ID =
             "IMAGE_ZOMBIE_POWER_BRAIN_PROJECTILE_POWER_BRAIN_PROJECTILE_112X82";
     private static final String BRAIN_PAM =
@@ -123,6 +125,13 @@ public final class NetworkIZombieScreen implements Screen,
     private Group boardInput;
     private BattlefieldSeedBank plantSeedBank;
     private BattlefieldZombieSeedBank zombieSeedBank;
+    private Group plantToolHud;
+    private Image shovelButtonBackground;
+    private Image plantFoodButtonBackground;
+    private Label plantFoodToolLabel;
+    private Image[] plantFoodToolSlots;
+    private Image toolCursor;
+    private Image plantFoodCursor;
     private Label roleLabel;
     private Label timeLabel;
     private Label sunLabel;
@@ -135,6 +144,7 @@ public final class NetworkIZombieScreen implements Screen,
     private ToolMode toolMode = ToolMode.NONE;
     private Image dragGhost;
     private MatchSnapshot snapshot;
+    private long snapshotReceivedNanos;
     private boolean paletteBuilt;
     private boolean matchReadyAnnounced;
     private boolean finished;
@@ -219,6 +229,7 @@ public final class NetworkIZombieScreen implements Screen,
         });
         stage.addActor(boardInput);
         stage.addActor(buildHud());
+        stage.addActor(buildToolCursorLayer());
         buildRoleSeedBank();
     }
 
@@ -295,16 +306,7 @@ public final class NetworkIZombieScreen implements Screen,
         hud.addActor(buildCommunicationControl());
 
         if (assignment.role() == MatchRole.PLANTS) {
-            ImageButton shovel = new ImageButton(new TextureRegionDrawable(
-                    loadTexture("ui/gameplay/hud/shovel_button.png")));
-            shovel.setBounds(1040f, 590f, 62f, 62f);
-            shovel.addListener(toolListener(ToolMode.SHOVEL));
-            hud.addActor(shovel);
-            ImageButton food = new ImageButton(new TextureRegionDrawable(
-                    loadTexture("ui/gameplay/hud/plantfood_filled.png")));
-            food.setBounds(1110f, 590f, 62f, 62f);
-            food.addListener(toolListener(ToolMode.PLANT_FOOD));
-            hud.addActor(food);
+            hud.addActor(buildPlantToolsHud());
         }
 
         TextButton leave = new TextButton("LEAVE", skin, "purple");
@@ -420,6 +422,173 @@ public final class NetworkIZombieScreen implements Screen,
                 }));
     }
 
+    private Group buildToolCursorLayer() {
+        Group group = fullScreenGroup();
+        group.setTouchable(Touchable.disabled);
+
+        toolCursor = new Image(loadTexture(HUD_ROOT + "shovel.png"));
+        toolCursor.setScaling(Scaling.fit);
+        toolCursor.setTouchable(Touchable.disabled);
+        toolCursor.setVisible(false);
+        toolCursor.setOrigin(Align.center);
+        group.addActor(toolCursor);
+
+        plantFoodCursor = new Image(loadTexture(HUD_ROOT + "plantfood_leaf.png"));
+        plantFoodCursor.setScaling(Scaling.fit);
+        plantFoodCursor.setTouchable(Touchable.disabled);
+        plantFoodCursor.setVisible(false);
+        plantFoodCursor.setOrigin(Align.center);
+        plantFoodCursor.addAction(Actions.forever(Actions.sequence(
+                Actions.scaleTo(1.08f, 1.08f, .30f),
+                Actions.scaleTo(.95f, .95f, .30f)
+        )));
+        group.addActor(plantFoodCursor);
+        return group;
+    }
+
+    private Group buildPlantToolsHud() {
+        plantToolHud = new Group();
+        plantToolHud.setBounds(985f, 582f, 232f, 74f);
+        plantToolHud.setTouchable(Touchable.childrenOnly);
+
+        Group shovelButton = new Group();
+        shovelButton.setBounds(0f, 6f, 66f, 66f);
+        shovelButton.setTouchable(Touchable.enabled);
+        shovelButtonBackground = new Image(loadTexture(HUD_ROOT + "shovel_button.png"));
+        shovelButtonBackground.setScaling(Scaling.fit);
+        shovelButtonBackground.setBounds(0f, 0f, 66f, 66f);
+        shovelButtonBackground.setTouchable(Touchable.disabled);
+        shovelButton.addActor(shovelButtonBackground);
+        shovelButton.addListener(toolListener(ToolMode.SHOVEL));
+        plantToolHud.addActor(shovelButton);
+
+        Group foodButton = new Group();
+        foodButton.setBounds(74f, 4f, 150f, 68f);
+        foodButton.setTouchable(Touchable.enabled);
+        plantFoodButtonBackground = new Image(loadTexture(HUD_ROOT + "plantfood_bank3.png"));
+        plantFoodButtonBackground.setScaling(Scaling.fit);
+        plantFoodButtonBackground.setBounds(0f, 0f, 150f, 68f);
+        plantFoodButtonBackground.setTouchable(Touchable.disabled);
+        foodButton.addActor(plantFoodButtonBackground);
+        addPlantFoodToolSlots(foodButton);
+
+        Image leaf = new Image(loadTexture(HUD_ROOT + "plantfood_leaf.png"));
+        leaf.setScaling(Scaling.fit);
+        leaf.setBounds(10f, 12f, 44f, 44f);
+        leaf.setTouchable(Touchable.disabled);
+        foodButton.addActor(leaf);
+
+        plantFoodToolLabel = new Label("0 / " + NETWORK_PLANT_FOOD_SLOTS, skin, "medium_outline");
+        plantFoodToolLabel.setAlignment(Align.left);
+        plantFoodToolLabel.setBounds(54f, 18f, 68f, 26f);
+        plantFoodToolLabel.setTouchable(Touchable.disabled);
+        foodButton.addActor(plantFoodToolLabel);
+        foodButton.addListener(toolListener(ToolMode.PLANT_FOOD));
+        plantToolHud.addActor(foodButton);
+
+        refreshToolHud();
+        return plantToolHud;
+    }
+
+    private void addPlantFoodToolSlots(Group group) {
+        plantFoodToolSlots = new Image[NETWORK_PLANT_FOOD_SLOTS];
+        float[] centers = {79f, 102f, 124f};
+        for (int index = 0; index < NETWORK_PLANT_FOOD_SLOTS; index++) {
+            Image slot = new Image(loadTexture(HUD_ROOT + "plantfood_filled.png"));
+            slot.setScaling(Scaling.fit);
+            slot.setBounds(centers[index] - 9f, 24f, 18f, 18f);
+            slot.setTouchable(Touchable.disabled);
+            slot.setVisible(false);
+            group.addActor(slot);
+            plantFoodToolSlots[index] = slot;
+        }
+    }
+
+    private void refreshToolHud() {
+        if (assignment.role() != MatchRole.PLANTS) {
+            return;
+        }
+        int plantFood = snapshot == null ? 0 : Math.max(0, snapshot.plantFood());
+        if (toolMode == ToolMode.PLANT_FOOD && plantFood <= 0) {
+            toolMode = ToolMode.NONE;
+        }
+        if (plantFoodToolLabel != null) {
+            plantFoodToolLabel.setText(plantFood + " / " + NETWORK_PLANT_FOOD_SLOTS);
+            plantFoodToolLabel.setColor(plantFood > 0
+                    ? Color.WHITE : new Color(.82f, .86f, .90f, .95f));
+        }
+        if (plantFoodToolSlots != null) {
+            int visible = Math.min(plantFoodToolSlots.length, plantFood);
+            for (int i = 0; i < plantFoodToolSlots.length; i++) {
+                if (plantFoodToolSlots[i] != null) {
+                    plantFoodToolSlots[i].setVisible(i < visible);
+                }
+            }
+        }
+        updateToolButtonState();
+    }
+
+    private void updateToolButtonState() {
+        if (shovelButtonBackground != null) {
+            float tint = toolMode == ToolMode.SHOVEL ? 1f : .86f;
+            shovelButtonBackground.setColor(tint, tint, tint, 1f);
+        }
+        if (plantFoodButtonBackground != null) {
+            boolean available = snapshot != null && snapshot.plantFood() > 0;
+            if (!available) {
+                plantFoodButtonBackground.setColor(.58f, .60f, .64f, .95f);
+            } else {
+                float tint = toolMode == ToolMode.PLANT_FOOD ? 1f : .93f;
+                plantFoodButtonBackground.setColor(tint, tint, tint, 1f);
+            }
+        }
+        if (toolMode != ToolMode.SHOVEL && toolCursor != null) {
+            toolCursor.setVisible(false);
+        }
+        if (toolMode != ToolMode.PLANT_FOOD && plantFoodCursor != null) {
+            plantFoodCursor.setVisible(false);
+        }
+    }
+
+    private void clearToolSelection() {
+        toolMode = ToolMode.NONE;
+        updateToolButtonState();
+    }
+
+    private void updateToolCursor() {
+        if (stage == null || dragGhost != null || !canAct() || toolMode == ToolMode.NONE) {
+            if (toolCursor != null) toolCursor.setVisible(false);
+            if (plantFoodCursor != null) plantFoodCursor.setVisible(false);
+            return;
+        }
+
+        Vector2 pointer = stage.getViewport().unproject(
+                new Vector2(Gdx.input.getX(), Gdx.input.getY()));
+        if (toolMode == ToolMode.SHOVEL && toolCursor != null) {
+            float width = 92f;
+            float height = 49f;
+            toolCursor.setBounds(
+                    pointer.x - width * .44f,
+                    pointer.y - height * .46f,
+                    width, height);
+            toolCursor.setVisible(true);
+            toolCursor.toFront();
+            if (plantFoodCursor != null) plantFoodCursor.setVisible(false);
+            return;
+        }
+
+        if (toolMode == ToolMode.PLANT_FOOD && plantFoodCursor != null) {
+            float size = 58f;
+            plantFoodCursor.setBounds(pointer.x - size * .5f, pointer.y - size * .5f, size, size);
+            plantFoodCursor.setVisible(true);
+            plantFoodCursor.toFront();
+            if (toolCursor != null) toolCursor.setVisible(false);
+            return;
+        }
+
+        if (toolCursor != null) toolCursor.setVisible(false);
+        if (plantFoodCursor != null) plantFoodCursor.setVisible(false);
+    }
     private void rebuildPalette() {
         if (plantSeedBank == null && zombieSeedBank == null) {
             buildRoleSeedBank();
@@ -500,11 +669,25 @@ public final class NetworkIZombieScreen implements Screen,
         }));
     }
 
-    private ChangeListener toolListener(ToolMode mode) {
-        return new ChangeListener() {
-            @Override public void changed(ChangeEvent event, Actor actor) {
+    private ClickListener toolListener(ToolMode mode) {
+        return new ClickListener() {
+            @Override public void clicked(InputEvent event, float x, float y) {
+                event.stop();
+                if (!canAct()) {
+                    return;
+                }
+                if (mode == ToolMode.PLANT_FOOD && (snapshot == null || snapshot.plantFood() <= 0)) {
+                    toolMode = ToolMode.NONE;
+                    updateToolButtonState();
+                    actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
+                    actionLabel.setText("NO PLANT FOOD");
+                    return;
+                }
                 toolMode = toolMode == mode ? ToolMode.NONE : mode;
                 selectedUnit = null;
+                removeDragGhost();
+                updateToolButtonState();
+                actionLabel.setColor(GOLD);
                 actionLabel.setText(toolMode == ToolMode.NONE ? "TOOL CANCELLED"
                         : mode == ToolMode.SHOVEL
                         ? "SHOVEL SELECTED - CHOOSE A PLANT"
@@ -521,9 +704,12 @@ public final class NetworkIZombieScreen implements Screen,
         request.whenComplete((updated, failure) -> post(() -> {
             if (failure != null) {
                 actionLabel.setText(message(failure).toUpperCase(Locale.ROOT));
+                actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
                 return;
             }
             toolMode = ToolMode.NONE;
+            updateToolButtonState();
+            actionLabel.setColor(GOLD);
             actionLabel.setText("ACTION APPLIED");
             applySnapshot(updated);
         }));
@@ -531,6 +717,7 @@ public final class NetworkIZombieScreen implements Screen,
 
     @Override public boolean onDragStart(PlantType type) {
         if (!canAct() || assignment.role() != MatchRole.PLANTS) return false;
+        clearToolSelection();
         selectedUnit = type.name();
         createDragGhost(PlantIconCatalog.assetPath(type));
         return true;
@@ -546,6 +733,7 @@ public final class NetworkIZombieScreen implements Screen,
 
     @Override public void select(ZombieType type) {
         if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return;
+        clearToolSelection();
         selectedUnit = type.name();
         actionLabel.setText("SELECTED " + readable(type.name()) + " - CHOOSE A TILE");
         syncRoleSeedBank();
@@ -553,6 +741,7 @@ public final class NetworkIZombieScreen implements Screen,
 
     @Override public boolean dragStart(ZombieType type) {
         if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return false;
+        clearToolSelection();
         selectedUnit = type.name();
         createDragGhost(zombieIconAsset(type));
         return true;
@@ -779,12 +968,14 @@ public final class NetworkIZombieScreen implements Screen,
     private void applySnapshot(MatchSnapshot value) {
         if (value == null || !assignment.matchId().equals(value.matchId())) return;
         snapshot = value;
+        snapshotReceivedNanos = System.nanoTime();
         if (!paletteBuilt) rebuildPalette();
         timeLabel.setText("TIME  " + value.remainingSeconds() + "s");
         int sun = assignment.role() == MatchRole.PLANTS
                 ? value.plantSun() : value.zombieSun();
         sunLabel.setText(Integer.toString(sun));
         syncRoleSeedBank();
+        refreshToolHud();
         long eaten = value.brains().stream().filter(MatchSnapshot.BrainState::eaten).count();
         brainLabel.setText("BRAINS  " + eaten + "/" + value.brains().size());
         statusLabel.setText(switch (value.status()) {
@@ -817,6 +1008,7 @@ public final class NetworkIZombieScreen implements Screen,
         if ("FINISHED".equals(value.status())) {
             finished = true;
             selectedUnit = null;
+            clearToolSelection();
             actionLabel.setColor(value.winnerRole() == assignment.role()
                     ? PLANT_GREEN : new Color(1f, .35f, .24f, 1f));
             actionLabel.setText(value.winnerRole() == assignment.role()
@@ -1093,23 +1285,27 @@ public final class NetworkIZombieScreen implements Screen,
             if (!createdNow && plant.plantFoodSequence() > previousFood) {
                 actor.clearActions();
                 actor.setPlantFoodSequence(safeVisualSequence(plant.plantFoodSequence()));
+                // Keep this map only as a local fallback for old snapshots. New
+                // snapshots carry the authoritative activation tick.
                 networkPlantFoodStartedNanos.put(plant.id(), now);
-                PlantFoodAnimationCatalog.Step first = PlantFoodAnimationCatalog.stepAt(type, 0.0);
-                if (first != null) actor.restartClip(first.clip());
+                double elapsed = networkPlantFoodElapsedSeconds(value, plant, now);
+                PlantFoodAnimationCatalog.Position position =
+                        PlantFoodAnimationCatalog.positionAt(type, elapsed);
+                if (position != null) {
+                    actor.restartClipAt(position.step().clip(),
+                            (float) position.secondsIntoStep());
+                }
             }
 
-            Long foodStarted = networkPlantFoodStartedNanos.get(plant.id());
             boolean showingPlantFood = false;
-            if (foodStarted != null) {
-                double elapsedSeconds = Math.max(0L, now - foodStarted) / 1_000_000_000.0;
-                PlantFoodAnimationCatalog.Step step = PlantFoodAnimationCatalog.stepAt(
-                        type, elapsedSeconds);
-                if (step != null) {
-                    actor.setClip(step.clip());
-                    showingPlantFood = true;
-                } else {
-                    networkPlantFoodStartedNanos.remove(plant.id());
-                }
+            double elapsedSeconds = networkPlantFoodElapsedSeconds(value, plant, now);
+            PlantFoodAnimationCatalog.Position foodPosition =
+                    PlantFoodAnimationCatalog.positionAt(type, elapsedSeconds);
+            if (foodPosition != null && plant.plantFoodSequence() > 0L) {
+                actor.setClip(foodPosition.step().clip());
+                showingPlantFood = true;
+            } else if (networkPlantFoodStartedNanos.containsKey(plant.id())) {
+                networkPlantFoodStartedNanos.remove(plant.id());
             }
 
             if (!showingPlantFood) {
@@ -1139,9 +1335,33 @@ public final class NetworkIZombieScreen implements Screen,
         }
     }
 
+    private double networkPlantFoodElapsedSeconds(
+            MatchSnapshot value, MatchSnapshot.PlantState plant, long nowNanos
+    ) {
+        if (plant.plantFoodActivatedTick() >= 0L) {
+            double serverSeconds = Math.max(0L, value.tick() - plant.plantFoodActivatedTick())
+                    * NETWORK_TICK_SECONDS;
+            // Continue the authoritative timeline smoothly between the latest
+            // 10 Hz snapshot and this render frame, but never extrapolate more
+            // than one network interval.
+            double localSeconds = Math.max(0L, nowNanos - snapshotReceivedNanos)
+                    / 1_000_000_000.0;
+            return serverSeconds + Math.min(.11, localSeconds);
+        }
+        Long localStart = networkPlantFoodStartedNanos.get(plant.id());
+        return localStart == null ? Double.POSITIVE_INFINITY
+                : Math.max(0L, nowNanos - localStart) / 1_000_000_000.0;
+    }
+
     private static String networkPlantRestingClip(
             PlantType type, MatchSnapshot.PlantState plant
     ) {
+        if (type == PlantType.WALL_NUT && plant.armorHp() > 0 && plant.maxArmorHp() > 0) {
+            double armorRatio = plant.armorHp() / (double) plant.maxArmorHp();
+            if (armorRatio > .66) return "plantfood";
+            if (armorRatio > .33) return "plantfood2";
+            return "plantfood3";
+        }
         double hpRatio = plant.maxHp() <= 0
                 ? 0.0 : plant.hp() / (double) plant.maxHp();
         String damage = PlantAnimationCatalog.damageStageClip(type, hpRatio);
@@ -1449,6 +1669,7 @@ public final class NetworkIZombieScreen implements Screen,
         }
 
         updateProjectileInterpolation();
+        updateToolCursor();
         stage.act(delta);
         stage.draw();
     }

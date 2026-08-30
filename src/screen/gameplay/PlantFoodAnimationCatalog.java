@@ -42,10 +42,10 @@ public final class PlantFoodAnimationCatalog {
         // Shooter Plant Food clips loop for the full model-owned barrage.
         sequence(PlantType.PEASHOOTER, step("plantfood", 3.00f));
         sequence(PlantType.REPEATER,
-                step("plantfood", .40f), step("plantfood2", 2.60f));
+                step("plantfood", .40f), step("plantfood2", 2.4333f));
         sequence(PlantType.THREEPEATER, step("plantfood", 2.70f));
         sequence(PlantType.SNOW_PEA,
-                step("plantfood_on", .65f), step("plantfood", 3.00f), step("plantfood_off", .30f));
+                step("plantfood_on", 1.10f), step("plantfood", 3.00f), step("plantfood_off", .30f));
         sequence(PlantType.ROTOBAGA, step("plantfood_on", 3.20f));
         sequence(PlantType.PEA_POD,
                 step("plantfood_on", 1.50f), step("plantfood", 5.2667f), step("plantfood_off", .80f));
@@ -151,6 +151,23 @@ public final class PlantFoodAnimationCatalog {
         for (Step step : sequence) {
             if (remaining < step.seconds()) {
                 return step;
+            }
+            remaining -= step.seconds();
+        }
+        return null;
+    }
+
+    public record Position(Step step, double secondsIntoStep) { }
+
+    /** Returns both the active PAM step and the offset inside that step. */
+    public static Position positionAt(PlantType type, double elapsedSeconds) {
+        if (type == null || elapsedSeconds < 0.0) return null;
+        List<Step> sequence = SEQUENCES.get(type);
+        if (sequence == null) return null;
+        double remaining = elapsedSeconds;
+        for (Step step : sequence) {
+            if (remaining < step.seconds()) {
+                return new Position(step, Math.max(0.0, remaining));
             }
             remaining -= step.seconds();
         }

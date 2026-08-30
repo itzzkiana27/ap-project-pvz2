@@ -28,6 +28,7 @@ public final class BattlefieldZombieSeedBank {
     private static final float CARD_HEIGHT = 55f;
     private static final float GAP = 5f;
     private static final float DRAG_THRESHOLD = 5f;
+    private static final Color DISABLED_SHADE = new Color(.05f, .07f, .09f, .52f);
 
     public interface Handler {
         void select(ZombieType type);
@@ -117,7 +118,7 @@ public final class BattlefieldZombieSeedBank {
         if (background != null) {
             Image image = new Image(background);
             image.setScaling(Scaling.stretch);
-            image.setColor(affordable ? Color.WHITE : new Color(.50f, .50f, .50f, 1f));
+            image.setColor(affordable ? Color.WHITE : new Color(.80f, .82f, .86f, 1f));
             card.add(image);
         } else {
             card.add(solid(selected
@@ -129,15 +130,22 @@ public final class BattlefieldZombieSeedBank {
         if (iconTexture != null) {
             Image icon = new Image(iconTexture);
             icon.setScaling(Scaling.fit);
-            icon.setColor(affordable ? Color.WHITE : new Color(.58f, .58f, .58f, 1f));
+            icon.setColor(affordable ? Color.WHITE : new Color(.76f, .78f, .82f, 1f));
             icon.setTouchable(Touchable.disabled);
             card.add(icon);
         }
+
+        if (!affordable) {
+            Image shade = solid(DISABLED_SHADE);
+            shade.setTouchable(Touchable.disabled);
+            card.add(shade);
+        }
+
         Label cost = new Label(Integer.toString(price), skin, "medium_outline");
         cost.setAlignment(Align.bottomRight);
         cost.setFontScale(.56f);
         cost.setColor(affordable ? new Color(1f, .92f, .25f, 1f)
-                : new Color(1f, .25f, .20f, 1f));
+                : new Color(1f, .45f, .38f, 1f));
         cost.setTouchable(Touchable.disabled);
         card.add(cost);
 
