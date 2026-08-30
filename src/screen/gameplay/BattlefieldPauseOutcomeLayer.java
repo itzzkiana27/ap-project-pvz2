@@ -196,21 +196,42 @@ public final class BattlefieldPauseOutcomeLayer {
         // Audio controls are fully interactive UI now, but intentionally remain
         // disconnected from the audio engine until that system is integrated.
         addAudioControls(x, y);
+        boolean showRestart = restartAction != null;
+        final float buttonWidth = 185f;
+        final float buttonGap = 15f;
+
+        float saveExitX;
+        float resumeX;
+        if (showRestart) {
+            saveExitX = x + 32f;
+            resumeX = x + 432f;
+        } else {
+            // Center the two remaining buttons across the span the three-button
+            // row used to occupy, instead of leaving a gap where RESTART was.
+            float spanStart = x + 32f;
+            float spanEnd = x + 432f + buttonWidth;
+            float twoButtonWidth = buttonWidth * 2f + buttonGap;
+            float margin = ((spanEnd - spanStart) - twoButtonWidth) / 2f;
+            saveExitX = spanStart + margin;
+            resumeX = saveExitX + buttonWidth + buttonGap;
+        }
 
         TextButton saveExit = new TextButton(
                 previewMode ? "EXIT PREVIEW" : "SAVE & EXIT", brownStyle);
-        saveExit.setBounds(x + 32f, y + 38f, 185f, 58f);
+        saveExit.setBounds(saveExitX, y + 38f, buttonWidth, 58f);
         saveExit.addListener(click(saveExitAction));
         pauseGroup.addActor(saveExit);
 
-        TextButton restart = new TextButton(
-                previewMode ? "RESET PREVIEW" : "RESTART", brownStyle);
-        restart.setBounds(x + 232f, y + 38f, 185f, 58f);
-        restart.addListener(click(restartAction));
-        pauseGroup.addActor(restart);
+        if (showRestart) {
+            TextButton restart = new TextButton(
+                    previewMode ? "RESET PREVIEW" : "RESTART", brownStyle);
+            restart.setBounds(x + 232f, y + 38f, buttonWidth, 58f);
+            restart.addListener(click(restartAction));
+            pauseGroup.addActor(restart);
+        }
 
         TextButton resume = new TextButton("RESUME", purpleStyle);
-        resume.setBounds(x + 432f, y + 38f, 185f, 58f);
+        resume.setBounds(resumeX, y + 38f, buttonWidth, 58f);
         resume.addListener(click(resumeAction));
         pauseGroup.addActor(resume);
     }

@@ -1,12 +1,15 @@
 package screen;
 
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.utils.Scaling;
 
 import controller.GameMenuController;
 import model.Result;
@@ -26,6 +29,7 @@ import java.util.Locale;
 public final class Phase2WalletHud extends Table {
     private static final int DEBUG_COIN_INCREMENT = 100;
     private static final int DEBUG_GEM_INCREMENT = 10;
+    private static final String MAIN_MENU_ROOT = "ui/mainmenu/";
 
     public enum Mode {
         FULL_TOP_RIGHT,
@@ -45,6 +49,8 @@ public final class Phase2WalletHud extends Table {
     private final Label gemValue;
     private final TextButton coinPlus;
     private final TextButton gemPlus;
+    private Texture coinIcon;
+    private Texture gemIcon;
 
     private Phase2WalletHud(Stage stage, GameMenuController gameController, Skin skin, Mode mode) {
         if (stage == null || gameController == null || skin == null || mode == null) {
@@ -96,12 +102,19 @@ public final class Phase2WalletHud extends Table {
             panel.add(gemPlus).size(54f, 38f).padRight(9f);
             panel.add(coinPlus).size(62f, 38f);
         } else {
-            panel.add(new Label("COINS", skin, "medium_outline")).padRight(2f);
+            coinIcon = TextureQuality.load(MAIN_MENU_ROOT + "coin.png");
+            gemIcon = TextureQuality.load(MAIN_MENU_ROOT + "gem.png");
+
+            Image coinImage = new Image(coinIcon);
+            coinImage.setScaling(Scaling.fit);
+            panel.add(coinImage).size(34f, 34f).padRight(2f);
             coinValue = new Label("0", skin, "medium_outline");
             panel.add(coinValue).minWidth(54f).right();
             panel.add(coinPlus).size(62f, 38f).padLeft(5f);
 
-            panel.add(new Label("GEMS", skin, "medium_outline")).padLeft(8f).padRight(2f);
+            Image gemImage = new Image(gemIcon);
+            gemImage.setScaling(Scaling.fit);
+            panel.add(gemImage).size(34f, 34f).padLeft(8f).padRight(2f);
             gemValue = new Label("0", skin, "medium_outline");
             panel.add(gemValue).minWidth(44f).right();
             panel.add(gemPlus).size(54f, 38f).padLeft(5f);
@@ -125,6 +138,9 @@ public final class Phase2WalletHud extends Table {
 
     private static Phase2WalletHud attach(Stage stage, GameMenuController gameController, Skin skin, Mode mode) {
         Actor existing = stage.getRoot().findActor("phase2-wallet-hud");
+        if (existing instanceof Phase2WalletHud) {
+            ((Phase2WalletHud) existing).dispose();
+        }
         if (existing != null) {
             existing.remove();
         }
@@ -216,5 +232,17 @@ public final class Phase2WalletHud extends Table {
             return;
         }
         refresh();
+    }
+
+    /** Releases the coin/gem icon textures. Call when this HUD is discarded. */
+    public void dispose() {
+        if (coinIcon != null) {
+            coinIcon.dispose();
+            coinIcon = null;
+        }
+        if (gemIcon != null) {
+            gemIcon.dispose();
+            gemIcon = null;
+        }
     }
 }

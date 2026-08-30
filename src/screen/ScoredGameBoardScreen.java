@@ -26,6 +26,7 @@ import model.inGame.plant.PlantDefinition;
 import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
 import model.sim.MiniGameSimulation;
+import model.sim.SimulationWorld;
 import model.sim.board.Board;
 import model.sim.board.PlantInstance;
 import model.sim.board.Tile;
@@ -175,6 +176,7 @@ public final class ScoredGameBoardScreen implements Screen {
         stage.addActor(buildBackground());
 
         whiteTexture = makeWhiteTexture();
+        darkTintTexture = makeDarkTintTexture();
 
         MiniGameSimulation initialSimulation = currentSimulation();
 
@@ -322,6 +324,16 @@ public final class ScoredGameBoardScreen implements Screen {
         pixel.fill();
         Texture texture = new Texture(pixel);
         pixel.dispose();
+        return texture;
+    }
+
+    private Texture makeDarkTintTexture() {
+        com.badlogic.gdx.graphics.Pixmap pixmap =
+                new com.badlogic.gdx.graphics.Pixmap(1, 1, com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888);
+        pixmap.setColor(0f, 0f, 0f, 0.65f);
+        pixmap.fill();
+        Texture texture = new Texture(pixmap);
+        pixmap.dispose();
         return texture;
     }
 
@@ -479,7 +491,7 @@ public final class ScoredGameBoardScreen implements Screen {
                 skin,
                 loadTexture("ui/collection/ready.png"),
                 loadTexture("ui/collection/selected.png"),
-                whiteish(),
+                darkTintTexture,
                 this::loadPlantIcon,
                 chosen,
                 new BattlefieldSeedBank.SeedDragHandler() {
@@ -642,7 +654,13 @@ public final class ScoredGameBoardScreen implements Screen {
             sunLabel.setText(String.valueOf(snapshot.sun()));
 
             if (seedBank != null) {
-                seedBank.sync(snapshot.sun(), type -> false, type -> 0.0, type -> false);
+                SimulationWorld world = simulation == null ? null : simulation.getWorld();
+                seedBank.sync(
+                        snapshot.sun(),
+                        type -> world != null && world.isOnCooldown(type),
+                        type -> world == null ? 0.0 : world.getCooldownRemaining(type) / (double) TICKS_PER_SECOND,
+                        type -> false
+                );
             }
 
             if (snapshot.state() != ScoredGameSession.State.RUNNING && !outcomeShown) {
