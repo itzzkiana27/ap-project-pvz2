@@ -199,6 +199,29 @@ public final class NetworkIZombieMatch {
         return true;
     }
 
+
+    private double projectileVelocityX(ProjectileUnit projectile) {
+        if (!projectile.lobbed) {
+            return .35 * TICKS_PER_SECOND;
+        }
+        double durationTicks = Math.max(1.0,
+                projectile.impactTick - projectile.activateTick);
+        return (projectile.targetX - projectile.startX)
+                * TICKS_PER_SECOND / durationTicks;
+    }
+
+    private double projectileVelocityHeight(ProjectileUnit projectile) {
+        if (!projectile.lobbed) return 0.0;
+        double durationTicks = Math.max(1.0,
+                projectile.impactTick - projectile.activateTick);
+        double progress = Math.max(0.0, Math.min(1.0,
+                (tick - projectile.activateTick) / durationTicks));
+        double progressPerSecond = TICKS_PER_SECOND / durationTicks;
+        // h(p) = 1.35 * 4p(1-p); derivative keeps the client-side
+        // extrapolation following the same authored parabola between packets.
+        return 1.35 * 4.0 * (1.0 - 2.0 * progress) * progressPerSecond;
+    }
+
     public synchronized void forfeit(String username) {
         requirePlayer(username);
         if (!"FINISHED".equals(status)) {
@@ -235,7 +258,8 @@ public final class NetworkIZombieMatch {
                 .map(unit -> new MatchSnapshot.ProjectileState(
                         unit.id, unit.type.name(), unit.x, unit.row,
                         unit.visualHeightTiles, unit.visualScale,
-                        unit.lobbed, unit.plantFoodVisual))
+                        unit.lobbed, unit.plantFoodVisual,
+                        projectileVelocityX(unit), projectileVelocityHeight(unit)))
                 .toList();
         int remaining = (int) Math.max(0L,
                 Math.ceil((TIME_LIMIT_TICKS - tick) / (double) TICKS_PER_SECOND));

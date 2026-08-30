@@ -71,6 +71,16 @@ public final class NetworkIZombieScreen implements Screen,
     // PAM artwork itself is drawn at NETWORK_PLANT_PAM_SCALE around the cell center.
     private static final float NETWORK_PLANT_PAM_SCALE = .62f;
     private static final float NETWORK_PLANT_FALLBACK_BOUNDS_SCALE = 1.30f;
+    private static final float NETWORK_TICK_SECONDS = .10f;
+    private static final float PROJECTILE_PREDICTION_HORIZON_SECONDS = .14f;
+    private static final float PROJECTILE_CORRECTION_SECONDS = .055f;
+    private static final String HUD_ROOT = "ui/gameplay/hud/";
+    private static final String BRAIN_IMAGE_ID =
+            "IMAGE_ZOMBIE_POWER_BRAIN_PROJECTILE_POWER_BRAIN_PROJECTILE_112X82";
+    private static final String BRAIN_PAM =
+            "768/FULL/ZOMBIE/POWER_BRAIN_PROJECTILE/POWER_BRAIN_PROJECTILE.PAM";
+    private static final String BRAIN_EFFECT_PAM =
+            "768/FULL/EFFECTS/BRAIN_EFFECT/BRAIN_EFFECT.PAM";
 
     private final PvzGame game;
     private final App app;
@@ -78,6 +88,7 @@ public final class NetworkIZombieScreen implements Screen,
     private final NetworkMatchClient network;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
     private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
+    private final Map<Long, ProjectileMotion> projectileMotions = new HashMap<>();
     private final Map<Long, PamEnvironmentActor> networkPlantActors = new HashMap<>();
     private final Map<Long, Long> fallbackPlantAttackSequences = new HashMap<>();
     private final Map<Long, Long> fallbackPlantFoodSequences = new HashMap<>();
@@ -87,7 +98,8 @@ public final class NetworkIZombieScreen implements Screen,
     private final Map<Long, Integer> networkPlantDamageSequences = new HashMap<>();
     private final Map<Long, Image> fallbackZombieActors = new HashMap<>();
     private final Map<Long, Image> fallbackProjectileActors = new HashMap<>();
-    private final Map<Integer, Image> brainActors = new HashMap<>();
+    private final Map<Integer, Actor> brainActors = new HashMap<>();
+    private final Map<Integer, Boolean> renderedBrains = new HashMap<>();
     private final Map<ReactionType, Texture> reactionTextures = new HashMap<>();
     private final List<Texture> generatedTextures = new ArrayList<>();
 
@@ -249,7 +261,24 @@ public final class NetworkIZombieScreen implements Screen,
         hud.addActor(opponent);
         timeLabel = label("TIME  120s", Color.WHITE, 1080f, 681f, 160f, 28f);
         hud.addActor(timeLabel);
-        sunLabel = label("SUN  --", GOLD, 20f, 650f, 270f, 30f);
+        // Match the normal Adventure/Vasebreaker sun HUD instead of drawing
+        // a plain text token. This makes the online mode feel like the same game.
+        Image sunIcon = new Image(loadTexture(HUD_ROOT + "sun.png"));
+        sunIcon.setScaling(Scaling.fit);
+        sunIcon.setTouchable(Touchable.disabled);
+        sunIcon.setBounds(18f, 654f, 52f, 52f);
+        hud.addActor(sunIcon);
+
+        Image sunBack = new Image(whiteTexture);
+        sunBack.setColor(.02f, .03f, .025f, .58f);
+        sunBack.setTouchable(Touchable.disabled);
+        sunBack.setBounds(62f, 662f, 74f, 36f);
+        hud.addActor(sunBack);
+
+        sunLabel = new Label("--", skin, "medium_outline");
+        sunLabel.setAlignment(Align.center);
+        sunLabel.setTouchable(Touchable.disabled);
+        sunLabel.setBounds(62f, 663f, 74f, 34f);
         hud.addActor(sunLabel);
         brainLabel = label("BRAINS  0/5", ZOMBIE_PURPLE,
                 910f, 650f, 180f, 28f);
@@ -752,7 +781,7 @@ public final class NetworkIZombieScreen implements Screen,
         timeLabel.setText("TIME  " + value.remainingSeconds() + "s");
         int sun = assignment.role() == MatchRole.PLANTS
                 ? value.plantSun() : value.zombieSun();
-        sunLabel.setText("SUN  " + sun);
+        sunLabel.setText(Integer.toString(sun));
         syncRoleSeedBank();
         long eaten = value.brains().stream().filter(MatchSnapshot.BrainState::eaten).count();
         brainLabel.setText("BRAINS  " + eaten + "/" + value.brains().size());
@@ -793,30 +822,82 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private void syncBrains(MatchSnapshot value) {
-        Set<Integer> liveRows = value.brains().stream()
-                .filter(brain -> !brain.eaten())
-                .map(MatchSnapshot.BrainState::row)
-                .collect(Collectors.toSet());
-        for (Integer row : new ArrayList<>(brainActors.keySet())) {
-            if (!liveRows.contains(row)) {
-                brainActors.remove(row).remove();
+        for (MatchSnapshot.BrainState state : value.brains()) {
+            boolean wasEaten = renderedBrains.getOrDefault(state.row(), false);
+            if (state.eaten()) {
+                Actor actor = brainActors.remove(state.row());
+                if (actor != null) {
+                    spawnBrainEffect(actor.getX(), actor.getY(),
+                            actor.getWidth(), actor.getHeight());
+                    actor.addAction(Actions.sequence(
+                            Actions.fadeOut(.18f), Actions.removeActor()));
+                }
+            } else if (!brainActors.containsKey(state.row())) {
+                Actor actor = createBrainActor(state.row());
+                brainActors.put(state.row(), actor);
+                entityLayer.addActor(actor);
+            }
+            if (!wasEaten && state.eaten()) {
+                actionLabel.setText("BRAIN EATEN IN LANE " + (state.row() + 1));
+            }
+            renderedBrains.put(state.row(), state.eaten());
+        }
+    }
+
+    private Actor createBrainActor(int row) {
+        Rectangle first = layout.cellBounds(row, 0);
+
+        // POWER_BRAIN_PROJECTILE.PAM also contains a large glow layer; using the
+        // whole PAM made the objective read like a glowing orb. Pull the actual
+        // pink brain image out of the same official PvZ atlas instead.
+        if (pamTextures != null) {
+            try {
+                var region = pamTextures.region(BRAIN_IMAGE_ID);
+                if (region != null && region.getRegionWidth() > 0
+                        && region.getRegionHeight() > 0) {
+                    Image brain = new Image(region);
+                    brain.setScaling(Scaling.fit);
+                    float width = Math.min(58f, first.width * .68f);
+                    float height = width * region.getRegionHeight()
+                            / (float) region.getRegionWidth();
+                    brain.setBounds(first.x - width * .90f,
+                            first.y + (first.height - height) * .50f,
+                            width, height);
+                    brain.setTouchable(Touchable.disabled);
+                    return brain;
+                }
+            } catch (RuntimeException exception) {
+                Gdx.app.error("NetworkIZombieScreen",
+                        "Could not resolve the brain atlas image", exception);
             }
         }
-        for (Integer row : liveRows) {
-            if (brainActors.containsKey(row)) continue;
-            Rectangle cell = layout.cellBounds(row, 0);
-            Image brain = new Image(whiteTexture);
-            brain.setColor(1f, .16f, .34f, 1f);
-            brain.setBounds(cell.x - 22f, cell.y + cell.height * .30f, 30f, 30f);
-            brain.setTouchable(Touchable.disabled);
-            brainActors.put(row, brain);
-            entityLayer.addActor(brain);
-        }
+
+        // Last-resort fallback for reduced asset packs.
+        Image fallback = new Image(reactionTexture(ReactionType.BRAIN));
+        fallback.setScaling(Scaling.fit);
+        fallback.setBounds(first.x - 48f,
+                first.y + first.height * .22f, 46f, 46f);
+        fallback.setTouchable(Touchable.disabled);
+        return fallback;
+    }
+
+    private void spawnBrainEffect(float x, float y, float width, float height) {
+        if (pamPlayer == null || !pamAssetExists(BRAIN_EFFECT_PAM)) return;
+        PamTransientEffectActor effect = new PamTransientEffectActor(
+                pamPlayer, BRAIN_EFFECT_PAM, "use_action", .42f, 0f, 0f, .75f);
+        effect.setBounds(x - width * .35f, y - height * .35f,
+                width * 1.7f, height * 1.7f);
+        effectLayer.addActor(effect);
     }
 
     private void syncProjectiles(MatchSnapshot value) {
         Set<Long> live = value.projectiles().stream()
                 .map(MatchSnapshot.ProjectileState::id).collect(Collectors.toSet());
+
+        for (Long id : new ArrayList<>(projectileMotions.keySet())) {
+            if (!live.contains(id)) projectileMotions.remove(id);
+        }
+
         if (pamPlayer == null || pamTextures == null) {
             clearProjectilePams();
             syncFallbackProjectiles(value);
@@ -826,7 +907,8 @@ public final class NetworkIZombieScreen implements Screen,
         for (Long id : new ArrayList<>(projectileActors.keySet())) {
             if (!live.contains(id)) projectileActors.remove(id).remove();
         }
-        Rectangle board = layout.boardBounds();
+
+        long now = System.nanoTime();
         for (MatchSnapshot.ProjectileState projectile : value.projectiles()) {
             ProjectileVisualActor actor = projectileActors.computeIfAbsent(
                     projectile.id(), ignored -> {
@@ -837,14 +919,58 @@ public final class NetworkIZombieScreen implements Screen,
                 projectileLayer.addActor(created);
                 return created;
             });
-            Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
-            float x = board.x + (float) projectile.x() * layout.cellWidth();
-            float y = rowCell.y + rowCell.height * .52f
-                    + (float) projectile.heightTiles() * rowCell.height;
-            float size = layout.cellWidth() * actor.getProjectileSizeTiles()
-                    * (float) Math.max(.5, projectile.scale());
-            actor.setTarget(x, y, size);
+            ProjectileMotion motion = projectileMotions.computeIfAbsent(
+                    projectile.id(), ignored -> new ProjectileMotion());
+            motion.accept(projectile, value.tick(), now);
+            positionProjectile(actor, motion.sample(now));
         }
+    }
+
+    /**
+     * Server snapshots arrive at 10 Hz, while Scene2D normally renders much faster.
+     * Interpolate each authoritative projectile step every frame so peas and lobbed
+     * shots move continuously instead of jumping one network tick at a time.
+     */
+    private void updateProjectileInterpolation() {
+        if (projectileMotions.isEmpty()) return;
+        long now = System.nanoTime();
+        for (Map.Entry<Long, ProjectileMotion> entry : projectileMotions.entrySet()) {
+            ProjectileMotion.Sample sample = entry.getValue().sample(now);
+            ProjectileVisualActor pamActor = projectileActors.get(entry.getKey());
+            if (pamActor != null) {
+                positionProjectile(pamActor, sample);
+                continue;
+            }
+            Image fallback = fallbackProjectileActors.get(entry.getKey());
+            if (fallback != null) positionFallbackProjectile(fallback, sample);
+        }
+    }
+
+    private void positionProjectile(
+            ProjectileVisualActor actor, ProjectileMotion.Sample sample
+    ) {
+        if (actor == null || sample == null) return;
+        Rectangle board = layout.boardBounds();
+        Rectangle rowCell = layout.cellBounds(sample.row(), 0);
+        float x = board.x + sample.x() * layout.cellWidth();
+        float y = rowCell.y + rowCell.height * .60f
+                + sample.heightTiles() * rowCell.height;
+        float size = layout.cellWidth() * actor.getProjectileSizeTiles()
+                * Math.max(.5f, sample.scale());
+        actor.setTarget(x, y, size);
+    }
+
+    private void positionFallbackProjectile(
+            Image actor, ProjectileMotion.Sample sample
+    ) {
+        if (actor == null || sample == null) return;
+        Rectangle board = layout.boardBounds();
+        Rectangle rowCell = layout.cellBounds(sample.row(), 0);
+        float x = board.x + sample.x() * layout.cellWidth();
+        float y = rowCell.y + rowCell.height * .60f
+                + sample.heightTiles() * rowCell.height;
+        float size = 14f * Math.max(.5f, sample.scale());
+        actor.setBounds(x - size * .5f, y - size * .5f, size, size);
     }
 
     private void syncNetworkPlants(MatchSnapshot value) {
@@ -1019,7 +1145,7 @@ public final class NetworkIZombieScreen implements Screen,
         Set<Long> live = value.projectiles().stream()
                 .map(MatchSnapshot.ProjectileState::id).collect(Collectors.toSet());
         removeMissingImages(fallbackProjectileActors, live);
-        Rectangle board = layout.boardBounds();
+        long now = System.nanoTime();
         for (MatchSnapshot.ProjectileState projectile : value.projectiles()) {
             Image actor = fallbackProjectileActors.computeIfAbsent(
                     projectile.id(), ignored -> {
@@ -1029,12 +1155,10 @@ public final class NetworkIZombieScreen implements Screen,
                 projectileLayer.addActor(created);
                 return created;
             });
-            Rectangle rowCell = layout.cellBounds(projectile.row(), 0);
-            float x = board.x + (float) projectile.x() * layout.cellWidth();
-            float y = rowCell.y + rowCell.height * .48f
-                    + (float) projectile.heightTiles() * rowCell.height;
-            float size = 14f * (float) Math.max(.5, projectile.scale());
-            actor.setBounds(x - size * .5f, y - size * .5f, size, size);
+            ProjectileMotion motion = projectileMotions.computeIfAbsent(
+                    projectile.id(), ignored -> new ProjectileMotion());
+            motion.accept(projectile, value.tick(), now);
+            positionFallbackProjectile(actor, motion.sample(now));
         }
     }
 
@@ -1148,6 +1272,12 @@ public final class NetworkIZombieScreen implements Screen,
         return texture;
     }
 
+    private boolean pamAssetExists(String path) {
+        return pamRoot != null && path != null
+                && (pamRoot.child(path).exists()
+                || pamRoot.child("IMAGES").child(path).exists());
+    }
+
     private void initializePam() {
         try {
             FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
@@ -1186,6 +1316,71 @@ public final class NetworkIZombieScreen implements Screen,
         return token == null ? "" : token.replace('_', ' ');
     }
 
+    private static final class ProjectileMotion {
+        private boolean initialized;
+        private int row;
+        private float anchorX;
+        private float anchorHeight;
+        private float anchorScale = 1f;
+        private float velocityX;
+        private float velocityHeight;
+        private float correctionX;
+        private float correctionHeight;
+        private float correctionScale;
+        private long anchorNanos;
+
+        private void accept(
+                MatchSnapshot.ProjectileState state, long serverTick, long nowNanos
+        ) {
+            Sample visibleBeforePacket = initialized ? sample(nowNanos) : null;
+            row = state.row();
+            anchorX = (float) state.x();
+            anchorHeight = (float) state.heightTiles();
+            anchorScale = (float) state.scale();
+            velocityX = (float) state.velocityXTilesPerSecond();
+            velocityHeight = (float) state.velocityHeightTilesPerSecond();
+            anchorNanos = nowNanos;
+
+            if (visibleBeforePacket == null) {
+                correctionX = 0f;
+                correctionHeight = 0f;
+                correctionScale = 0f;
+                initialized = true;
+                return;
+            }
+
+            // Keep the actor exactly where the previous render frame left it, then
+            // bleed the network correction away very quickly. Meanwhile velocity
+            // hints from the authoritative server keep the projectile moving between
+            // 10 Hz packets instead of pausing at each received coordinate.
+            correctionX = visibleBeforePacket.x() - anchorX;
+            correctionHeight = visibleBeforePacket.heightTiles() - anchorHeight;
+            correctionScale = visibleBeforePacket.scale() - anchorScale;
+            initialized = true;
+        }
+
+        private Sample sample(long nowNanos) {
+            if (!initialized) return null;
+            float elapsed = Math.max(0f,
+                    (nowNanos - anchorNanos) / 1_000_000_000f);
+            float predictionTime = Math.min(
+                    PROJECTILE_PREDICTION_HORIZON_SECONDS, elapsed);
+            float correctionAlpha = PROJECTILE_CORRECTION_SECONDS <= 0f ? 1f
+                    : Math.min(1f, elapsed / PROJECTILE_CORRECTION_SECONDS);
+            float correctionWeight = 1f - correctionAlpha;
+            return new Sample(
+                    row,
+                    anchorX + velocityX * predictionTime
+                            + correctionX * correctionWeight,
+                    anchorHeight + velocityHeight * predictionTime
+                            + correctionHeight * correctionWeight,
+                    Math.max(.35f, anchorScale
+                            + correctionScale * correctionWeight));
+        }
+
+        private record Sample(int row, float x, float heightTiles, float scale) { }
+    }
+
     private enum ToolMode { NONE, SHOVEL, PLANT_FOOD }
 
     private void detachListeners() {
@@ -1219,6 +1414,7 @@ public final class NetworkIZombieScreen implements Screen,
             pamTextures.update();
         }
 
+        updateProjectileInterpolation();
         stage.act(delta);
         stage.draw();
     }

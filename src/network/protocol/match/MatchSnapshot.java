@@ -202,11 +202,20 @@ public record MatchSnapshot(
 
     public record ProjectileState(
             long id, String type, double x, int row,
-            double heightTiles, double scale, boolean lobbed, boolean plantFoodVisual
+            double heightTiles, double scale, boolean lobbed, boolean plantFoodVisual,
+            double velocityXTilesPerSecond, double velocityHeightTilesPerSecond
     ) {
         /** Backward-compatible constructor for old straight projectile snapshots. */
         public ProjectileState(long id, String type, double x, int row) {
-            this(id, type, x, row, 0.0, 1.0, false, false);
+            this(id, type, x, row, 0.0, 1.0, false, false, 0.0, 0.0);
+        }
+
+        /** Backward-compatible constructor for snapshots created before velocity hints. */
+        public ProjectileState(
+                long id, String type, double x, int row, double heightTiles,
+                double scale, boolean lobbed, boolean plantFoodVisual
+        ) {
+            this(id, type, x, row, heightTiles, scale, lobbed, plantFoodVisual, 0.0, 0.0);
         }
 
         JsonObject toJson() {
@@ -219,6 +228,8 @@ public record MatchSnapshot(
             json.addProperty("scale", scale);
             json.addProperty("lobbed", lobbed);
             json.addProperty("plantFoodVisual", plantFoodVisual);
+            json.addProperty("velocityXTilesPerSecond", velocityXTilesPerSecond);
+            json.addProperty("velocityHeightTilesPerSecond", velocityHeightTilesPerSecond);
             return json;
         }
 
@@ -228,7 +239,9 @@ public record MatchSnapshot(
                     optionalDecimal(json, "heightTiles", 0.0),
                     optionalDecimal(json, "scale", 1.0),
                     optionalBoolean(json, "lobbed", false),
-                    optionalBoolean(json, "plantFoodVisual", false));
+                    optionalBoolean(json, "plantFoodVisual", false),
+                    optionalDecimal(json, "velocityXTilesPerSecond", 0.0),
+                    optionalDecimal(json, "velocityHeightTilesPerSecond", 0.0));
         }
     }
 
