@@ -140,6 +140,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private BattlefieldPauseOutcomeLayer pauseOutcomeLayer;
     private BattlefieldMissionStartLayer missionStartLayer;
     private BattlefieldAnnouncementLayer announcementLayer;
+    private BattlefieldRewardFeedbackLayer rewardFeedbackLayer;
     private LawnMowerAnimationLayer lawnMowerAnimationLayer;
     private ZombossBattleLayer zombossBattleLayer;
 
@@ -544,6 +545,15 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
         hudLayer = buildHud();
         stage.addActor(hudLayer);
+
+        rewardFeedbackLayer = new BattlefieldRewardFeedbackLayer(
+                whiteTexture,
+                loadTexture(MAIN_MENU_ROOT + "coin.png"),
+                loadTexture(MAIN_MENU_ROOT + "gem.png"),
+                loadTexture("ui/greenhouse/pot.png"),
+                skin
+        );
+        stage.addActor(rewardFeedbackLayer.root());
 
         stage.addActor(specialLevelLayer.hudLayer());
 
@@ -1310,8 +1320,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         tickAccumulator -= ticks / (float) GameEngine.TICKS_PER_SECOND;
 
         Result<List<String>> advanced = gameplayController.advanceTime(ticks);
-        if (announcementLayer != null && advanced.getStatus()) {
-            announcementLayer.consumeEvents(advanced.getData(), liveEngine.getCurrentWave());
+        if (advanced.getStatus()) {
+            if (rewardFeedbackLayer != null) {
+                rewardFeedbackLayer.consumeEvents(advanced.getData());
+            }
+            if (announcementLayer != null) {
+                announcementLayer.consumeEvents(advanced.getData(), liveEngine.getCurrentWave());
+            }
         }
 
         // GameplayController performs rewards/conclusion and may clear Store's
