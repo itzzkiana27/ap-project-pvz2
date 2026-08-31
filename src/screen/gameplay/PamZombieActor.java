@@ -727,6 +727,7 @@ public final class PamZombieActor extends Actor {
         }
 
         applyBasicZombieDamageVisibility(root);
+        applyNetworkSpecialPropVisibility(root);
 
     }
 
@@ -1090,6 +1091,14 @@ public final class PamZombieActor extends Actor {
 
         signature = 31 * signature
                 + (zombie.getBooleanState("IMP_THROWN") ? 1 : 0);
+        signature = 31 * signature
+                + (zombie.getBooleanState("TORCH_LIT") ? 1 : 0);
+        signature = 31 * signature
+                + (zombie.getBooleanState("DYNAMITE_LIT") ? 1 : 0);
+        signature = 31 * signature
+                + (zombie.getBooleanState("REVERSED") ? 1 : 0);
+        signature = 31 * signature
+                + (zombie.getBooleanState("NEWSPAPER_DEFEAT") ? 1 : 0);
 
         return signature;
     }
@@ -1246,6 +1255,32 @@ public final class PamZombieActor extends Actor {
         int bodyStage = bodyDamageStage();
 
         applyBodyDamageVisibility(root, type, bodyStage);
+    }
+
+    /**
+     * Explorer and Prospector PAMs contain their lit/unlit prop artwork in the
+     * same animation. Keep those authored parts aligned with gameplay state.
+     */
+    private void applyNetworkSpecialPropVisibility(PamPlayer.AnimationPart root) {
+        if (zombie == null || root == null || zombie.isDead()) return;
+        ZombieType type = zombie.getType();
+
+        if (type == ZombieType.EXPLORER && !zombie.getBooleanState("TORCH_LIT")) {
+            setAllMatchingSubtreeVisibility(root, "TORCH_FIRE", false);
+            setAllMatchingSubtreeVisibility(root, "TORCH_END_LIT", false);
+        }
+
+        if (type == ZombieType.PROSPECTOR) {
+            if (zombie.getBooleanState("REVERSED")) {
+                setAllMatchingSubtreeVisibility(root, "DYNAMITE", false);
+                setAllMatchingSubtreeVisibility(root, "FUSE_SPARK", false);
+            } else if (!zombie.getBooleanState("DYNAMITE_LIT")) {
+                setAllMatchingSubtreeVisibility(root, "DYNAMITE_BURNING", false);
+                setAllMatchingSubtreeVisibility(root, "FUSE_SPARK", false);
+                setExactPartVisibility(root, "_DYNAMITE_EXTINGUISHED", true);
+                setAllMatchingSubtreeVisibility(root, "DYNAMITE_FUSE_EXTINGUISHED", true);
+            }
+        }
     }
 
     private void hideMainBarrel(PamPlayer.AnimationPart root) {
@@ -1634,8 +1669,9 @@ public final class PamZombieActor extends Actor {
         setExactPartVisibility(root, "_ZOMBIE_NEWSPAPER_DMG1", false);
         setExactPartVisibility(root, "_ZOMBIE_NEWSPAPER_DMG2", false);
 
-        String selected =
-                switch (stage) {
+        String selected = zombie.getBooleanState("NEWSPAPER_DEFEAT")
+                ? "_ZOMBIE_NEWSPAPER_DMG2"
+                : switch (stage) {
                     case 0 -> "_ZOMBIE_NEWSPAPER";
                     case 1 -> "_ZOMBIE_NEWSPAPER_DMG1";
                     case 2 -> "_ZOMBIE_NEWSPAPER_DMG2";

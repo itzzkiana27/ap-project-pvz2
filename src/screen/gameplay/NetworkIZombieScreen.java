@@ -91,6 +91,10 @@ public final class NetworkIZombieScreen implements Screen,
             "768/INITIAL/EFFECTS/PLANTFOOD_FX/PLANTFOOD_FX.PAM";
     private static final String HIGHLIGHT_PAM =
             "768/INITIAL/ZEN_GARDEN/HIGHLIGHT/HIGHLIGHT.PAM";
+    private static final String WIZARD_SHEEPENING_PAM =
+            "768/FULL/EFFECTS/DARK_WIZARD_SHEEPENING/DARK_WIZARD_SHEEPENING.PAM";
+    private static final String WIZARD_LIGHTNING_PAM =
+            "768/FULL/EFFECTS/DARK_WIZARD_LIGHTNINGBOLT/DARK_WIZARD_LIGHTNINGBOLT.PAM";
 
     private final PvzGame game;
     private final App app;
@@ -110,6 +114,7 @@ public final class NetworkIZombieScreen implements Screen,
     private final Map<Long, Integer> networkPlantDamageSequences = new HashMap<>();
     private final Map<Long, Integer> networkPlantArmorHp = new HashMap<>();
     private final Map<Long, Integer> networkPlantArmorDamageSequences = new HashMap<>();
+    private final Map<Long, Boolean> networkPlantTransformed = new HashMap<>();
     private final Map<Long, Image> fallbackZombieActors = new HashMap<>();
     private final Map<Long, Image> fallbackProjectileActors = new HashMap<>();
     private final Map<Integer, Actor> brainActors = new HashMap<>();
@@ -1477,6 +1482,9 @@ public final class NetworkIZombieScreen implements Screen,
         if (pamPlayer != null) {
             for (MatchSnapshot.ImpactState impact : value.impacts()) {
                 if (!visibleProjectileImpactIds.add(impact.id())) continue;
+                if (impact.blocked() && zombieActors != null && impact.targetZombieId() >= 0L) {
+                    zombieActors.flashParasolBlock(impact.targetZombieId());
+                }
                 PlantType source = parsePlant(impact.type());
                 ProjectileAssetCatalog.ImpactSpec spec =
                         ProjectileAssetCatalog.forNetworkImpact(
@@ -1518,6 +1526,7 @@ public final class NetworkIZombieScreen implements Screen,
             networkPlantDamageSequences.remove(id);
             networkPlantArmorHp.remove(id);
             networkPlantArmorDamageSequences.remove(id);
+            networkPlantTransformed.remove(id);
             NutPlantFoodArmorActor armorActor = networkNutArmorActors.remove(id);
             if (armorActor != null) armorActor.remove();
         }
@@ -1563,6 +1572,13 @@ public final class NetworkIZombieScreen implements Screen,
                     cell.y + (cell.height - boundsHeight) * .5f,
                     boundsWidth,
                     boundsHeight);
+
+            boolean previousTransformed = networkPlantTransformed.getOrDefault(
+                    plant.id(), plant.transformed());
+            if (!createdNow && plant.transformed() && !previousTransformed) {
+                spawnWizardTransformEffect(plant.row(), plant.column());
+            }
+            networkPlantTransformed.put(plant.id(), plant.transformed());
 
             if (plant.transformed()) {
                 actor.setColor(new Color(.66f, .46f, .80f, .72f));
@@ -1731,6 +1747,31 @@ public final class NetworkIZombieScreen implements Screen,
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         textures.put(cacheKey, texture);
         return texture;
+    }
+
+    private void spawnWizardTransformEffect(int row, int column) {
+        if (pamPlayer == null) return;
+        Rectangle cell = layout.cellBounds(row, column);
+        float size = Math.max(cell.width, cell.height) * 1.55f;
+        float x = cell.x + cell.width * .5f - size * .5f;
+        float y = cell.y + cell.height * .5f - size * .5f;
+
+        if (pamAssetExists(WIZARD_LIGHTNING_PAM)) {
+            PamTransientEffectActor bolt = new PamTransientEffectActor(
+                    pamPlayer, WIZARD_LIGHTNING_PAM, "animation", .46f,
+                    0f, 0f, .50f);
+            bolt.setBounds(x, y, size, size);
+            effectLayer.addActor(bolt);
+            bolt.toFront();
+        }
+        if (pamAssetExists(WIZARD_SHEEPENING_PAM)) {
+            PamTransientEffectActor sheepening = new PamTransientEffectActor(
+                    pamPlayer, WIZARD_SHEEPENING_PAM, "animation", .46f,
+                    0f, 0f, 1.70f);
+            sheepening.setBounds(x, y, size, size);
+            effectLayer.addActor(sheepening);
+            sheepening.toFront();
+        }
     }
 
     private double networkPlantFoodElapsedSeconds(

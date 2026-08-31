@@ -272,7 +272,8 @@ public final class NetworkIZombieMatch {
                 .filter(unit -> tick <= unit.expiresAtTick)
                 .map(unit -> new MatchSnapshot.ImpactState(
                         unit.id, unit.type.name(), unit.x, unit.row,
-                        unit.plantFoodVisual, unit.secondary))
+                        unit.plantFoodVisual, unit.secondary,
+                        unit.targetZombieId, unit.blocked))
                 .toList();
         int remaining = (int) Math.max(0L,
                 Math.ceil((TIME_LIMIT_TICKS - tick) / (double) TICKS_PER_SECOND));
@@ -627,7 +628,7 @@ public final class NetworkIZombieMatch {
         if (hit != null) {
             damageZombie(hit, projectile.damage, false, projectile.type);
             applyProjectileStatus(projectile, hit);
-            recordProjectileImpact(projectile, hit.row, hit.x, false);
+            recordProjectileImpact(projectile, hit, false, false);
             projectile.active = false;
         } else if (projectile.x > COLUMNS + .5) {
             projectile.active = false;
@@ -647,8 +648,9 @@ public final class NetworkIZombieMatch {
             target = nearestZombieAt(projectile.targetRow, projectile.targetX, .80);
         }
         if (target != null) {
-            recordProjectileImpact(projectile, target.row, target.x, false);
-            if (target.type != ZombieType.PARASOL_ZOMBIE) {
+            boolean blockedByParasol = target.type == ZombieType.PARASOL_ZOMBIE;
+            recordProjectileImpact(projectile, target, false, blockedByParasol);
+            if (!blockedByParasol) {
                 damageZombie(target, projectile.damage, false, projectile.type);
                 if (projectile.type == PlantType.MELON_PULT) {
                     // Match local LobberBehavior's AreaEffect. Normal melons splash
@@ -662,7 +664,7 @@ public final class NetworkIZombieMatch {
                         if (Math.abs(nearby.row - target.row) <= 1
                                 && Math.abs(nearby.x - target.x) <= 1.0) {
                             damageZombie(nearby, splash, false, projectile.type);
-                            recordProjectileImpact(projectile, nearby.row, nearby.x, true);
+                            recordProjectileImpact(projectile, nearby, true, false);
                         }
                     }
                 }
@@ -672,12 +674,13 @@ public final class NetworkIZombieMatch {
     }
 
     private void recordProjectileImpact(
-            ProjectileUnit projectile, int row, double x, boolean secondary
+            ProjectileUnit projectile, ZombieUnit target, boolean secondary, boolean blocked
     ) {
-        if (projectile == null) return;
+        if (projectile == null || target == null) return;
         impacts.add(new ImpactUnit(
-                nextId++, projectile.type, x, row, projectile.plantFoodVisual, secondary,
-                tick + 8));
+                nextId++, projectile.type, target.x, target.row,
+                projectile.plantFoodVisual, secondary,
+                target.id, blocked, tick + 8));
     }
 
     private void applyProjectileStatus(ProjectileUnit projectile, ZombieUnit zombie) {
@@ -718,7 +721,10 @@ public final class NetworkIZombieMatch {
         zombie.flags.add("EXPLODING");
         zombie.flags.add("FLIPPING");
         zombie.flags.add("LAUNCHED");
-        zombie.specialVisualUntilTick = tick + 8;
+        zombie.flags.add("PROSPECTOR_BLASTOFF");
+        zombie.specialVisualStartTick = tick;
+        // blastoff (0.2667 s) + fly (0.7 s) + land (0.3333 s)
+        zombie.specialVisualUntilTick = tick + 13;
     }
 
     private void advanceWizard(ZombieUnit wizard) {
@@ -734,18 +740,41 @@ public final class NetworkIZombieMatch {
         target.flags.add("TRANSFORMED");
         wizard.flags.add("CASTING");
         wizard.flags.add("TRANSFORMING");
-        wizard.specialVisualUntilTick = tick + 8;
+        wizard.specialVisualStartTick = tick;
+        // The authored Wizard "sheep" cast lasts 2.3 seconds.
+        wizard.specialVisualUntilTick = tick + 23;
     }
 
     private void clearExpiredVisualFlags(ZombieUnit zombie) {
+        if (zombie.type == ZombieType.PROSPECTOR
+                && zombie.specialVisualStartTick > 0
+                && tick < zombie.specialVisualUntilTick) {
+            long elapsed = tick - zombie.specialVisualStartTick;
+            zombie.flags.remove("PROSPECTOR_BLASTOFF");
+            zombie.flags.remove("PROSPECTOR_FLYING");
+            zombie.flags.remove("PROSPECTOR_LANDING");
+            if (elapsed < 3) {
+                zombie.flags.add("PROSPECTOR_BLASTOFF");
+            } else if (elapsed < 10) {
+                zombie.flags.add("PROSPECTOR_FLYING");
+            } else {
+                zombie.flags.add("PROSPECTOR_LANDING");
+            }
+            return;
+        }
         if (tick < zombie.specialVisualUntilTick) return;
         zombie.flags.remove("EXPLODING");
         zombie.flags.remove("FLIPPING");
         zombie.flags.remove("LAUNCHED");
+        zombie.flags.remove("PROSPECTOR_BLASTOFF");
+        zombie.flags.remove("PROSPECTOR_FLYING");
+        zombie.flags.remove("PROSPECTOR_LANDING");
+        zombie.flags.remove("NEWSPAPER_DEFEAT");
         zombie.flags.remove("TORCH_ATTACK");
         zombie.flags.remove("TACKLING");
         zombie.flags.remove("CASTING");
         zombie.flags.remove("TRANSFORMING");
+        zombie.specialVisualStartTick = 0L;
     }
 
     private void advanceZombies() {
@@ -764,7 +793,8 @@ public final class NetworkIZombieMatch {
                     blocking.flags.add("TRANSFORMED");
                     zombie.flags.add("CASTING");
                     zombie.flags.add("TRANSFORMING");
-                    zombie.specialVisualUntilTick = tick + 8;
+                    zombie.specialVisualStartTick = tick;
+                    zombie.specialVisualUntilTick = tick + 23;
                     zombie.state = "CASTING";
                     continue;
                 }
@@ -774,7 +804,9 @@ public final class NetworkIZombieMatch {
                     zombie.flags.remove("CHARGING");
                     zombie.flags.add("POST_CHARGE");
                     zombie.flags.add("TACKLING");
-                    zombie.specialVisualUntilTick = tick + 5;
+                    zombie.specialVisualStartTick = tick;
+                    // Let the 1.3 s authored tackle clip finish before walking.
+                    zombie.specialVisualUntilTick = tick + 13;
                     zombie.state = "TACKLE";
                     continue;
                 }
@@ -850,9 +882,15 @@ public final class NetworkIZombieMatch {
             int absorbed = Math.min(zombie.armor, remaining);
             zombie.armor -= absorbed;
             remaining -= absorbed;
-            if (zombie.armor <= 0 && zombie.type == ZombieType.NEWSPAPER_ZOMBIE) {
+            if (zombie.armor <= 0
+                    && (zombie.type == ZombieType.NEWSPAPER_ZOMBIE
+                    || zombie.type == ZombieType.NEWSPAPER)) {
                 zombie.flags.add("ENRAGED");
                 zombie.flags.add("NEWSPAPER_BROKEN");
+                zombie.flags.add("NEWSPAPER_DEFEAT");
+                zombie.specialVisualStartTick = tick;
+                zombie.specialVisualUntilTick = Math.max(
+                        zombie.specialVisualUntilTick, tick + 14);
             }
         }
         if (remaining > 0) zombie.hp = Math.max(0, zombie.hp - remaining);
@@ -1136,6 +1174,7 @@ public final class NetworkIZombieMatch {
         private long slowedUntilTick;
         private long frozenUntilTick;
         private long abilityAtTick;
+        private long specialVisualStartTick;
         private long specialVisualUntilTick;
 
         private ZombieUnit(
@@ -1158,11 +1197,14 @@ public final class NetworkIZombieMatch {
         private final int row;
         private final boolean plantFoodVisual;
         private final boolean secondary;
+        private final long targetZombieId;
+        private final boolean blocked;
         private final long expiresAtTick;
 
         private ImpactUnit(
                 long id, PlantType type, double x, int row,
-                boolean plantFoodVisual, boolean secondary, long expiresAtTick
+                boolean plantFoodVisual, boolean secondary,
+                long targetZombieId, boolean blocked, long expiresAtTick
         ) {
             this.id = id;
             this.type = type;
@@ -1170,6 +1212,8 @@ public final class NetworkIZombieMatch {
             this.row = row;
             this.plantFoodVisual = plantFoodVisual;
             this.secondary = secondary;
+            this.targetZombieId = targetZombieId;
+            this.blocked = blocked;
             this.expiresAtTick = expiresAtTick;
         }
     }

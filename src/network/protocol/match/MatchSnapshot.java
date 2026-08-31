@@ -272,8 +272,17 @@ public record MatchSnapshot(
     /** Short-lived authoritative projectile impact used only for synchronized visuals. */
     public record ImpactState(
             long id, String type, double x, int row,
-            boolean plantFoodVisual, boolean secondary
+            boolean plantFoodVisual, boolean secondary,
+            long targetZombieId, boolean blocked
     ) {
+        /** Backward-compatible constructor for pre-block-feedback snapshots/tests. */
+        public ImpactState(
+                long id, String type, double x, int row,
+                boolean plantFoodVisual, boolean secondary
+        ) {
+            this(id, type, x, row, plantFoodVisual, secondary, -1L, false);
+        }
+
         JsonObject toJson() {
             JsonObject json = new JsonObject();
             json.addProperty("id", id);
@@ -282,6 +291,8 @@ public record MatchSnapshot(
             json.addProperty("row", row);
             json.addProperty("plantFoodVisual", plantFoodVisual);
             json.addProperty("secondary", secondary);
+            json.addProperty("targetZombieId", targetZombieId);
+            json.addProperty("blocked", blocked);
             return json;
         }
 
@@ -290,7 +301,9 @@ public record MatchSnapshot(
                     longNumber(json, "id"), text(json, "type"),
                     decimal(json, "x"), number(json, "row"),
                     optionalBoolean(json, "plantFoodVisual", false),
-                    optionalBoolean(json, "secondary", false));
+                    optionalBoolean(json, "secondary", false),
+                    optionalLong(json, "targetZombieId", -1L),
+                    optionalBoolean(json, "blocked", false));
         }
     }
 

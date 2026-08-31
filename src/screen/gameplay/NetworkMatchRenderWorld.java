@@ -120,7 +120,13 @@ final class NetworkMatchRenderWorld {
             ZombieInstance zombie = zombies.get(state.id());
             if (zombie == null) {
                 ZombieType type = ZombieType.fromToken(state.type());
-                var definition = ZombieRegistry.getDefault().requireMandatory(type);
+                // The online I, Zombie roster is defined by its server-side level rules,
+                // not by Phase-2's mandatory/bonus classification. Wizard is deliberately
+                // selectable in Phase 3 even though the canonical registry classifies it
+                // as a bonus (blue) zombie, so requireMandatory() crashes as soon as a
+                // Wizard reaches the render snapshot. Resolve any canonical zombie that
+                // the authoritative match has already admitted instead.
+                var definition = ZombieRegistry.getDefault().require(type);
                 ZombieSpec spec = ZombieSpec.builder(definition.getName())
                         .definition(definition)
                         .health(state.maxHp())
@@ -169,9 +175,12 @@ final class NetworkMatchRenderWorld {
         Set<String> incoming = new HashSet<>(flags == null ? java.util.List.of() : flags);
         String[] known = {
                 "CHARGING", "POST_CHARGE", "TACKLING", "ENRAGED", "NEWSPAPER_BROKEN",
+                "NEWSPAPER_DEFEAT",
                 "TORCH_LIT", "TORCH_EXTINGUISHED", "TORCH_ATTACK",
                 "DYNAMITE_LIT", "DYNAMITE_EXTINGUISHED", "REVERSED",
-                "EXPLODING", "FLIPPING", "LAUNCHED", "CASTING", "TRANSFORMING"
+                "EXPLODING", "FLIPPING", "LAUNCHED",
+                "PROSPECTOR_BLASTOFF", "PROSPECTOR_FLYING", "PROSPECTOR_LANDING",
+                "CASTING", "TRANSFORMING"
         };
         for (String key : known) {
             zombie.putState(key, incoming.contains(key) ? true : null);

@@ -91,7 +91,10 @@ public final class IZombieState {
             result.appendToMessage("not enough sun; " + type.name() + " costs " + price);
             return result;
         }
-        ZombieDefinition definition = zombieRegistry.requireMandatory(type);
+        // Selection is already restricted by this level's I, Zombie rules above.
+        // Do not additionally reject registry "bonus" zombies here: Phase 3 includes
+        // Wizard in the legal roster, and couch I, Zombie should accept the same set.
+        ZombieDefinition definition = zombieRegistry.require(type);
         ZombieInstance zombie = new ZombieInstance(
                 ZombieSpec.fromDefinition(definition), x + 0.5, y);
         // I, Zombie always advances toward the brains on the left. Make this

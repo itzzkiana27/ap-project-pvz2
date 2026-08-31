@@ -1,6 +1,8 @@
 package screen.gameplay;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import model.enums.DamageType;
 import model.enums.ZombieType;
@@ -23,10 +25,13 @@ import java.util.Set;
  */
 public final class SimulationZombieActorManager {
     private static final String[] BOOLEAN_STATES = {
-            "CHARGING", "POST_CHARGE", "ENRAGED", "PUSHING",
+            "CHARGING", "POST_CHARGE", "TACKLING", "ENRAGED", "PUSHING",
             "IMP_THROWING", "FIRING", "LASER", "STEALING_SUN",
             "STEALING", "TORCH_LIT", "DYNAMITE_LIT", "SPINNING",
-            "BARREL_BROKEN", "REVERSED", "SPECIAL_ANIMATION_LOCK"
+            "BARREL_BROKEN", "REVERSED", "SPECIAL_ANIMATION_LOCK",
+            "NEWSPAPER_DEFEAT", "PROSPECTOR_BLASTOFF",
+            "PROSPECTOR_FLYING", "PROSPECTOR_LANDING",
+            "TORCH_EXTINGUISHED", "TORCH_ATTACK", "CASTING", "TRANSFORMING"
     };
     private static final String[] INTEGER_STATES = {
             "RA_STEAL_SEQUENCE"
@@ -155,6 +160,18 @@ public final class SimulationZombieActorManager {
             case IMP, DRAGON_IMP -> .42f;
             default -> .52f;
         };
+    }
+
+    /** Short presentation-only response when a Parasol blocks a lobbed shot. */
+    public void flashParasolBlock(long zombieId) {
+        VisualZombie visual = zombies.get(zombieId);
+        if (visual == null || visual.actor == null) return;
+        visual.actor.clearActions();
+        visual.actor.setColor(Color.WHITE);
+        visual.actor.addAction(Actions.sequence(
+                Actions.color(new Color(.72f, .92f, 1f, 1f), .07f),
+                Actions.color(Color.WHITE, .20f)
+        ));
     }
 
     public void clear() {

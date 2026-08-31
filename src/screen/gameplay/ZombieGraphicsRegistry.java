@@ -690,10 +690,17 @@ public final class ZombieGraphicsRegistry {
             );
         }
 
-        if ((type == ZombieType.ALL_STAR
-                || type == ZombieType.FOOTBALL)
-                && (bool(zombie, "CHARGING") || bool(zombie, "TACKLING"))) {
-            return clips("tackle", "charge", "run", "walk");
+        if (type == ZombieType.ALL_STAR || type == ZombieType.FOOTBALL) {
+            // The All-Star PAM has distinct authored run and tackle clips.  The
+            // old shared condition always preferred "tackle" even while the
+            // zombie was merely charging across the lawn, so the impact motion
+            // played far too early in network I, Zombie.
+            if (bool(zombie, "TACKLING")) {
+                return clips("tackle", "run", "walk");
+            }
+            if (bool(zombie, "CHARGING")) {
+                return clips("run", "charge", "walk");
+            }
         }
 
         if (type == ZombieType.ARCADE_ZOMBIE
@@ -739,24 +746,32 @@ public final class ZombieGraphicsRegistry {
             );
         }
 
-        if (type == ZombieType.PROSPECTOR
-                && any(
-                        zombie,
-                        "EXPLODING",
-                        "FLIPPING",
-                        "LAUNCHED"
-                )) {
-            // The supplied Prospector PAM calls the authored launch sequence
-            // blastoff/explode/land (rather than the generic launch/flip names).
-            return clips(
-                    "blastoff", "explode", "land",
-                    "launch", "flip", "jump", "walk"
-            );
+        if (type == ZombieType.PROSPECTOR) {
+            if (bool(zombie, "PROSPECTOR_BLASTOFF")) {
+                return clips("blastoff", "fly", "land", "walk");
+            }
+            if (bool(zombie, "PROSPECTOR_FLYING")) {
+                return clips("fly", "blastoff", "land", "walk");
+            }
+            if (bool(zombie, "PROSPECTOR_LANDING")) {
+                return clips("land", "walk", "idle");
+            }
+            if (any(zombie, "EXPLODING", "FLIPPING", "LAUNCHED")) {
+                return clips("blastoff", "fly", "land", "walk");
+            }
         }
 
         if (type == ZombieType.PIANIST
                 && state != ZombieVisualState.DEAD) {
             return clips("play", "playing", "idle");
+        }
+
+        if ((type == ZombieType.NEWSPAPER_ZOMBIE
+                || type == ZombieType.NEWSPAPER)
+                && bool(zombie, "NEWSPAPER_DEFEAT")) {
+            // This 1.4 s transition is the authored paper-rip/rage animation.
+            // Hold it before falling through to the permanent enraged walk.
+            return clips("newspaper_defeat", "walk", "idle_newspaper");
         }
 
         if ((type == ZombieType.NEWSPAPER_ZOMBIE
