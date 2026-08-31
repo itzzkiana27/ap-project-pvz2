@@ -13,6 +13,9 @@ import model.inGame.projectile.ProjectileFactory;
 import model.inGame.zombie.Zombie;
 
 public class LobberBehavior extends AbstractTimedBehavior {
+    private static final String PF_ACTIVE = "LOBBER_PF_ACTIVE";
+    private static final String PF_STARTED_AT = "LOBBER_PF_STARTED_AT";
+    private static final String PF_RELEASED = "LOBBER_PF_RELEASED";
     public enum Mode {
         NORMAL,
         KERNEL,
@@ -30,6 +33,12 @@ public class LobberBehavior extends AbstractTimedBehavior {
 
     @Override
     public void tick(Plant plant, GameEngine engine, double deltaSeconds) {
+        // Cabbage-pult and Melon-pult Plant Food owns the throw animation until
+        // its authored release frame. This keeps projectile creation aligned
+        // with the visible PAM instead of spawning the volley on the input tick.
+        if (tickPlantFoodVolley(plant, engine)) {
+            return;
+        }
         if (mode == Mode.FIRE_SPLASH) {
             int warmthRadius = 1 + (int) plant.getStats().getSpecial("WARMTH_RADIUS", 0);
             engine.clearIce(plant.getPosition(), warmthRadius);
@@ -73,19 +82,15 @@ public class LobberBehavior extends AbstractTimedBehavior {
         plant.markAttacked();
         int[] damageHolder = {boostedDamage(plant, engine)};
         ProjectileEffect effect = resolveEffect(plant, engine, damageHolder);
-        int damage = food ? damageHolder[0] * 2 : damageHolder[0];
+        int damage = food ? PlantFoodMechanics.lobberFoodDamage(damageHolder[0]) : damageHolder[0];
         model.inGame.projectile.Projectile projectile =
                 projectileFactory.lobbed(plant, target, damage, effect);
         if (food) {
             projectile.setPlantFoodVisual(true);
             // Cabbage has dedicated Plant Food projectile art; melons/peppers
             // are intentionally oversized to match their giant-food shots.
-            double scale = switch (mode) {
-                case NORMAL -> 1.18;
-                case SPLASH, ICE_SPLASH, FIRE_SPLASH -> 1.48;
-                case KERNEL -> 1.0;
-            };
-            projectile.setVisualScale(scale);
+            projectile.setVisualScale(
+                    PlantFoodMechanics.lobberFoodVisualScale(plant.getEffectiveType()));
         }
         engine.spawnProjectile(projectile);
         return projectile;
@@ -162,9 +167,58 @@ public class LobberBehavior extends AbstractTimedBehavior {
             plant.putState("LAST_KERNEL_BUTTER", true);
             return;
         }
-        int count = mode == Mode.FIRE_SPLASH ? 3 : 5;
+        if (plant.getEffectiveType() == model.enums.PlantType.CABBAGE_PULT
+                || plant.getEffectiveType() == model.enums.PlantType.MELON_PULT) {
+            plant.putState(PF_ACTIVE, true);
+            plant.putState(PF_STARTED_AT, plant.getAgeSeconds());
+            plant.putState(PF_RELEASED, false);
+            return;
+        }
+
+        int count = PlantFoodMechanics.lobberTargetCount(plant.getEffectiveType());
         for (Zombie target : engine.getRandomZombies(count)) {
             launch(plant, engine, target, true);
         }
+    }
+
+    /** Returns true while the authored Cabbage/Melon Plant Food throw is active. */
+    private boolean tickPlantFoodVolley(Plant plant, GameEngine engine) {
+        if (!plant.getBooleanState(PF_ACTIVE)) {
+            return false;
+        }
+
+        model.enums.PlantType type = plant.getEffectiveType();
+        double startedAt = plant.getState(
+                PF_STARTED_AT, Double.class, plant.getAgeSeconds());
+        double elapsed = Math.max(0.0, plant.getAgeSeconds() - startedAt);
+        double releaseAt = PlantFoodTimingCatalog.lobVolleyReleaseSeconds(type);
+        boolean released = plant.getBooleanState(PF_RELEASED);
+
+        if (!released && elapsed + 1e-9 >= releaseAt) {
+            int count = PlantFoodMechanics.lobberTargetCount(type);
+            for (Zombie target : engine.getRandomZombies(count)) {
+                launch(plant, engine, target, true);
+            }
+            plant.putState(PF_RELEASED, true);
+        }
+
+        double presentation = PlantFoodTimingCatalog.presentationDurationSeconds(type);
+        if (elapsed + 1e-9 < presentation) {
+            return true;
+        }
+
+        // If a large simulation delta skipped directly over the release frame,
+        // guarantee that the volley is still emitted exactly once before cleanup.
+        if (!plant.getBooleanState(PF_RELEASED)) {
+            int count = PlantFoodMechanics.lobberTargetCount(type);
+            for (Zombie target : engine.getRandomZombies(count)) {
+                launch(plant, engine, target, true);
+            }
+        }
+        plant.putState(PF_ACTIVE, false);
+        plant.putState(PF_STARTED_AT, null);
+        plant.putState(PF_RELEASED, null);
+        plant.resetTimer(getClass().getName() + ".action");
+        return true;
     }
 }

@@ -160,6 +160,10 @@ public final class NetworkIZombieScreen implements Screen,
     private Label actionLabel;
     private Group reactionPopup;
     private Table reactionMenu;
+    private Group outcomeOverlay;
+    private Image outcomeIcon;
+    private Label outcomeTitle;
+    private Label outcomeSubtitle;
     private String selectedUnit;
     private ToolMode toolMode = ToolMode.NONE;
     private Image dragGhost;
@@ -167,6 +171,7 @@ public final class NetworkIZombieScreen implements Screen,
     private long snapshotReceivedNanos;
     private boolean paletteBuilt;
     private boolean matchReadyAnnounced;
+    private boolean outcomePresented;
     private boolean finished;
     private boolean disposed;
     private NetworkEventListener stateListener;
@@ -255,6 +260,8 @@ public final class NetworkIZombieScreen implements Screen,
         stage.addActor(boardInput);
         stage.addActor(buildHud());
         stage.addActor(buildToolCursorLayer());
+        outcomeOverlay = buildNetworkOutcomeOverlay();
+        stage.addActor(outcomeOverlay);
         buildRoleSeedBank();
     }
 
@@ -344,6 +351,103 @@ public final class NetworkIZombieScreen implements Screen,
         });
         hud.addActor(leave);
         return hud;
+    }
+
+    private Group buildNetworkOutcomeOverlay() {
+        Group overlay = fullScreenGroup();
+        overlay.setTouchable(Touchable.enabled);
+        overlay.setVisible(false);
+
+        Image shade = new Image(whiteTexture);
+        shade.setColor(0f, 0f, 0f, .72f);
+        shade.setBounds(0f, 0f, WIDTH, HEIGHT);
+        shade.setTouchable(Touchable.disabled);
+        overlay.addActor(shade);
+
+        Image board = image(HUD_ROOT + "pause_board_reference.png", new Color(.16f, .11f, .06f, 1f));
+        board.setScaling(Scaling.stretch);
+        board.setBounds(338f, 142f, 604f, 430f);
+        board.setTouchable(Touchable.disabled);
+        overlay.addActor(board);
+
+        outcomeIcon = image(HUD_ROOT + "result_win.png", GOLD);
+        outcomeIcon.setScaling(Scaling.fit);
+        outcomeIcon.setBounds(525f, 425f, 230f, 118f);
+        outcomeIcon.setTouchable(Touchable.disabled);
+        overlay.addActor(outcomeIcon);
+
+        outcomeTitle = new Label("MATCH COMPLETE", skin, "medium_outline");
+        outcomeTitle.setAlignment(Align.center);
+        outcomeTitle.setBounds(385f, 370f, 510f, 52f);
+        outcomeTitle.setTouchable(Touchable.disabled);
+        overlay.addActor(outcomeTitle);
+
+        outcomeSubtitle = new Label("", skin, "medium_outline");
+        outcomeSubtitle.setAlignment(Align.center);
+        outcomeSubtitle.setWrap(true);
+        outcomeSubtitle.setFontScale(.76f);
+        outcomeSubtitle.setBounds(405f, 247f, 470f, 118f);
+        outcomeSubtitle.setTouchable(Touchable.disabled);
+        overlay.addActor(outcomeSubtitle);
+
+        TextButton back = new TextButton("BACK TO NETWORK", skin, "purple");
+        back.setBounds(515f, 177f, 250f, 58f);
+        back.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                exitMatch();
+            }
+        });
+        overlay.addActor(back);
+        return overlay;
+    }
+
+    private void showNetworkOutcome(MatchSnapshot value) {
+        if (outcomePresented || outcomeOverlay == null || value == null
+                || !"FINISHED".equals(value.status())) {
+            return;
+        }
+        outcomePresented = true;
+        boolean won = value.winnerRole() == assignment.role();
+        outcomeTitle.setText(won ? "NETWORK VICTORY!" : "NETWORK DEFEAT");
+        outcomeTitle.setColor(won
+                ? new Color(1f, .91f, .22f, 1f)
+                : new Color(1f, .42f, .32f, 1f));
+
+        boolean allBrainsEaten = !value.brains().isEmpty()
+                && value.brains().stream().allMatch(MatchSnapshot.BrainState::eaten);
+        String reason;
+        if (value.winnerRole() == MatchRole.ZOMBIES && allBrainsEaten) {
+            reason = "ALL BRAINS WERE EATEN";
+        } else if (value.winnerRole() == MatchRole.PLANTS && value.remainingSeconds() <= 0) {
+            reason = "THE BRAINS SURVIVED THE FULL 2 MINUTES";
+        } else if (value.winnerRole() != null) {
+            reason = "THE OTHER PLAYER LEFT THE MATCH";
+        } else {
+            reason = "MATCH COMPLETE";
+        }
+        String perspective = won
+                ? "YOU WON AS " + assignment.role().name()
+                : assignment.opponentUsername().toUpperCase(Locale.ROOT)
+                        + " WON AS " + (value.winnerRole() == null
+                        ? "OPPONENT" : value.winnerRole().name());
+        outcomeSubtitle.setText(
+                perspective + "\n" + reason + "\nLEVEL " + assignment.levelNumber());
+
+        Texture iconTexture = loadTexture(won
+                ? HUD_ROOT + "result_win.png"
+                : HUD_ROOT + "progress_head.png");
+        if (iconTexture != null) {
+            outcomeIcon.setDrawable(new TextureRegionDrawable(iconTexture));
+        }
+        outcomeIcon.setColor(won ? Color.WHITE : new Color(1f, .78f, .78f, 1f));
+
+        if (reactionMenu != null) reactionMenu.setVisible(false);
+        outcomeOverlay.clearActions();
+        outcomeOverlay.getColor().a = 0f;
+        outcomeOverlay.setVisible(true);
+        outcomeOverlay.toFront();
+        outcomeOverlay.addAction(Actions.fadeIn(.22f));
     }
 
     private Group buildCommunicationControl() {
@@ -1303,6 +1407,7 @@ public final class NetworkIZombieScreen implements Screen,
                     ? PLANT_GREEN : new Color(1f, .35f, .24f, 1f));
             actionLabel.setText(value.winnerRole() == assignment.role()
                     ? "YOU WON" : "YOU LOST");
+            showNetworkOutcome(value);
         }
     }
 

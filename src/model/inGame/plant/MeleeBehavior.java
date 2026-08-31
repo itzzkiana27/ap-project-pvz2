@@ -43,9 +43,8 @@ public class MeleeBehavior extends AbstractTimedBehavior {
     private static final String BONK_PF_ACTIVE = "BONK_CHOY_PF_ACTIVE";
     private static final String BONK_PF_STARTED_AT = "BONK_CHOY_PF_STARTED_AT";
     private static final String BONK_PF_EMITTED = "BONK_CHOY_PF_EMITTED";
-    private static final int BONK_PF_HIT_COUNT = 25;
-    private static final double BONK_PF_DAMAGE_MULTIPLIER = 9.0;
-    private static final double BONK_PF_ACTIVE_SECONDS = 2.0;
+    private static final int BONK_PF_HIT_COUNT = PlantFoodMechanics.BONK_CHOY_HIT_COUNT;
+    private static final double BONK_PF_ACTIVE_SECONDS = PlantFoodMechanics.BONK_CHOY_ACTIVE_SECONDS;
 
     private boolean hasTarget(Plant plant, GameEngine engine) {
         if (mode == Mode.PHAT_BEET) {
@@ -122,9 +121,7 @@ public class MeleeBehavior extends AbstractTimedBehavior {
         double startedAt = plant.getState(
                 BONK_PF_STARTED_AT, Double.class, plant.getAgeSeconds());
         double elapsed = Math.max(0.0, plant.getAgeSeconds() - startedAt);
-        double progress = Math.min(1.0, elapsed / BONK_PF_ACTIVE_SECONDS);
-        int wanted = Math.min(BONK_PF_HIT_COUNT,
-                (int) Math.floor(BONK_PF_HIT_COUNT * progress + 1e-9));
+        int wanted = PlantFoodMechanics.bonkDesiredHits(elapsed);
         emitBonkPlantFoodHits(plant, engine, wanted);
 
         if (elapsed + 1e-9 < BONK_PF_ACTIVE_SECONDS) {
@@ -145,15 +142,12 @@ public class MeleeBehavior extends AbstractTimedBehavior {
             Plant plant, GameEngine engine, int wantedCount
     ) {
         int emitted = plant.getState(BONK_PF_EMITTED, Integer.class, 0);
-        int totalDamage = Math.max(0, (int) Math.round(
-                boostedDamage(plant, engine) * BONK_PF_DAMAGE_MULTIPLIER));
-        int damagePerHit = totalDamage / BONK_PF_HIT_COUNT;
-        int remainder = totalDamage % BONK_PF_HIT_COUNT;
+        int boostedDamage = boostedDamage(plant, engine);
 
         while (emitted < wantedCount) {
-            // Distribute the old 9x damage budget over 25 visual punches so the
-            // animation becomes authentic without silently rebalance the level.
-            int damage = damagePerHit + (emitted < remainder ? 1 : 0);
+            // Shared with network I, Zombie so the exact same 9x budget and
+            // remainder distribution drives every authored punch.
+            int damage = PlantFoodMechanics.bonkDamageForHit(boostedDamage, emitted);
             if (damage > 0) {
                 engine.damageArea(plant.getPosition(), 1, 1, damage, DamageType.NORMAL);
             }

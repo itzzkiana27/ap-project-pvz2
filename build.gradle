@@ -64,7 +64,6 @@ tasks.named('run') {
         jvmArgs += ['-XstartOnFirstThread']
     }
 }
-
 tasks.register('runServer', JavaExec) {
     group = 'application'
     description = 'Runs the Phase 3 multiplayer server.'
