@@ -126,10 +126,59 @@ public final class OnlineAccountService {
             return CompletableFuture.failedFuture(
                     new IllegalArgumentException("User is required."));
         }
-        AccountProfile profile = new AccountProfile(
+        return updateProfile(
+                user,
                 user.getUsername(),
                 user.getNickname(),
                 user.getEmail(),
+                user.getHashOfPassword()
+        );
+    }
+
+    /**
+     * Sends a candidate account edit without mutating the local {@link User}.
+     * The caller applies the returned server snapshot only after the server has
+     * accepted and persisted the change.
+     */
+    public CompletableFuture<AccountProfile> updateProfile(
+            User user,
+            String username,
+            String nickname,
+            String email,
+            String passwordHash
+    ) {
+        if (user == null) {
+            return CompletableFuture.failedFuture(
+                    new IllegalArgumentException("User is required."));
+        }
+        AccountProfile candidate = profileFrom(
+                user, username, nickname, email);
+        return accounts.updateProfile(candidate, passwordHash);
+    }
+
+    /** Applies a profile that the account server has already accepted. */
+    public void applyServerProfile(
+            User user,
+            AccountProfile profile,
+            String passwordHash
+    ) {
+        if (user == null || profile == null) {
+            throw new IllegalArgumentException(
+                    "User and server profile are required.");
+        }
+        applyProfile(user, profile);
+        if (passwordHash != null && !passwordHash.isBlank()) {
+            user.setHashOfPassword(passwordHash);
+        }
+    }
+
+    private AccountProfile profileFrom(
+            User user, String username, String nickname, String email
+    ) {
+        return new AccountProfile(
+                username,
+                nickname,
+                email,
                 user.getGender(),
                 user.getProgress(),
                 user.getGamesPlayed(),
@@ -145,11 +194,15 @@ public final class OnlineAccountService {
                 user.getPlantFood(),
                 GSON.toJsonTree(UserGameData.from(user)).getAsJsonObject()
         );
-        return accounts.updateProfile(profile, user.getHashOfPassword());
     }
 
     private User toUser(AccountProfile profile) {
         User user = new User();
+        applyProfile(user, profile);
+        return user;
+    }
+
+    private void applyProfile(User user, AccountProfile profile) {
         user.setUsername(profile.getUsername());
         user.setNickname(profile.getNickname());
         user.setEmail(profile.getEmail());
@@ -175,7 +228,6 @@ public final class OnlineAccountService {
         ensureStarterPlant(user, PlantType.SUNFLOWER);
         ensureStarterPlant(user, PlantType.PEASHOOTER);
         ensureStarterPlant(user, PlantType.WALL_NUT);
-        return user;
     }
 
     /**

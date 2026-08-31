@@ -97,6 +97,10 @@ public final class AccountClient {
         JsonObject payload = new JsonObject();
         payload.add("profile", profile.toJson());
         payload.addProperty("passwordHash", passwordHash);
+        payload.addProperty(
+                "currentPasswordHash",
+                lastPasswordHash == null ? passwordHash : lastPasswordHash
+        );
         return authenticatedRequest(ProtocolAction.UPDATE_PROFILE, payload)
                 .thenApply(response -> {
             AccountProfile updated = profile(response);

@@ -25,24 +25,28 @@ public class ProfileMenuView extends MenuView {
 
     public void checkCommand(String input) {
         if (Command.MENU_PROFILE_CHANGE_USERNAME.matches(input)) {
-            print(controller.changeUsername(group(Command.MENU_PROFILE_CHANGE_USERNAME, input)));
+            print(controller.changeUsernameAsync(
+                    group(Command.MENU_PROFILE_CHANGE_USERNAME, input)).join());
             return;
         }
 
         if (Command.MENU_PROFILE_CHANGE_NICKNAME.matches(input)) {
-            print(controller.changeNickname(group(Command.MENU_PROFILE_CHANGE_NICKNAME, input)));
+            print(controller.changeNicknameAsync(
+                    group(Command.MENU_PROFILE_CHANGE_NICKNAME, input)).join());
             return;
         }
 
         if (Command.MENU_PROFILE_CHANGE_EMAIL.matches(input)) {
-            print(controller.changeEmail(group(Command.MENU_PROFILE_CHANGE_EMAIL, input)));
+            print(controller.changeEmailAsync(
+                    group(Command.MENU_PROFILE_CHANGE_EMAIL, input)).join());
             return;
         }
 
         if (Command.MENU_PROFILE_CHANGE_PASSWORD.matches(input)) {
             Matcher matcher = Command.MENU_PROFILE_CHANGE_PASSWORD.getMatcher(input);
             matcher.matches();
-            print(controller.changePassword(matcher.group(1), matcher.group(2)));
+            print(controller.changePasswordAsync(
+                    matcher.group(1), matcher.group(2)).join());
 
             return;
         }

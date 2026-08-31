@@ -26,6 +26,8 @@ import model.Store;
 import model.user.User;
 import pvz.skin.PvzSkin;
 
+import java.util.concurrent.CompletableFuture;
+
 public final class ProfileScreen implements Screen {
 
     // ---------------------------------------------------------
@@ -787,19 +789,14 @@ public final class ProfileScreen implements Screen {
                                 .getText()
                                 .trim();
 
-                Result<String> result =
-                        profileController.changeUsername(
-                                username
-                        );
-
-                showResult(result);
-
-                if (result.getStatus()) {
-
-                    usernameField.setText("");
-
-                    refreshProfile();
-                }
+                runProfileEdit(
+                        actor,
+                        profileController.changeUsernameAsync(username),
+                        () -> {
+                            usernameField.setText("");
+                            refreshProfile();
+                        }
+                );
             }
         };
     }
@@ -823,19 +820,14 @@ public final class ProfileScreen implements Screen {
                                 .getText()
                                 .trim();
 
-                Result<String> result =
-                        profileController.changeNickname(
-                                nickname
-                        );
-
-                showResult(result);
-
-                if (result.getStatus()) {
-
-                    nicknameField.setText("");
-
-                    refreshProfile();
-                }
+                runProfileEdit(
+                        actor,
+                        profileController.changeNicknameAsync(nickname),
+                        () -> {
+                            nicknameField.setText("");
+                            refreshProfile();
+                        }
+                );
             }
         };
     }
@@ -859,17 +851,11 @@ public final class ProfileScreen implements Screen {
                                 .getText()
                                 .trim();
 
-                Result<String> result =
-                        profileController.changeEmail(
-                                email
-                        );
-
-                showResult(result);
-
-                if (result.getStatus()) {
-
-                    emailField.setText("");
-                }
+                runProfileEdit(
+                        actor,
+                        profileController.changeEmailAsync(email),
+                        () -> emailField.setText("")
+                );
             }
         };
     }
@@ -894,22 +880,48 @@ public final class ProfileScreen implements Screen {
                 String newPassword =
                         newPasswordField.getText();
 
-                Result<String> result =
-                        profileController.changePassword(
+                runProfileEdit(
+                        actor,
+                        profileController.changePasswordAsync(
                                 newPassword,
                                 oldPassword
-                        );
-
-                showResult(result);
-
-                if (result.getStatus()) {
-
-                    oldPasswordField.setText("");
-
-                    newPasswordField.setText("");
-                }
+                        ),
+                        () -> {
+                            oldPasswordField.setText("");
+                            newPasswordField.setText("");
+                        }
+                );
             }
         };
+    }
+
+    private void runProfileEdit(
+            Actor actor,
+            CompletableFuture<Result<String>> request,
+            Runnable onSuccess
+    ) {
+        TextButton button = actor instanceof TextButton
+                ? (TextButton) actor : null;
+        if (button != null) {
+            button.setDisabled(true);
+        }
+        statusLabel.setText("saving on server...");
+        statusLabel.setColor(CYAN);
+
+        request.whenComplete((result, failure) -> Gdx.app.postRunnable(() -> {
+            if (button != null) {
+                button.setDisabled(false);
+            }
+            if (failure != null) {
+                statusLabel.setText("could not update profile on the server");
+                statusLabel.setColor(RED);
+                return;
+            }
+            showResult(result);
+            if (result.getStatus() && onSuccess != null) {
+                onSuccess.run();
+            }
+        }));
     }
 
     // =========================================================

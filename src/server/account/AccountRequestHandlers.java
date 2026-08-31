@@ -174,6 +174,11 @@ public final class AccountRequestHandlers {
         JsonObject payload = request.getPayload();
         JsonElement profileElement = payload.get("profile");
         String passwordHash = string(payload, "passwordHash");
+        String currentPasswordHash = string(payload, "currentPasswordHash");
+        if (currentPasswordHash.isBlank()) {
+            // Backward compatibility for older clients that only sent one hash.
+            currentPasswordHash = passwordHash;
+        }
         if (profileElement == null || !profileElement.isJsonObject()) {
             return NetworkMessage.errorResponse(
                     request,
@@ -199,6 +204,15 @@ public final class AccountRequestHandlers {
         }
 
         String previousUsername = client.getAuthenticatedUsername();
+        if (!SHA_256.matcher(currentPasswordHash).matches()
+                || accounts.authenticate(previousUsername, currentPasswordHash) == null) {
+            return NetworkMessage.errorResponse(
+                    request,
+                    ProtocolErrorCode.INVALID_CREDENTIALS,
+                    "Current password is incorrect."
+            );
+        }
+
         ServerAccountStore.UpdateStatus status;
         try {
             status = accounts.updateProfile(
@@ -225,9 +239,18 @@ public final class AccountRequestHandlers {
             );
         }
 
-        client.authenticate(profile.getUsername(), request.getAuthToken());
+        AccountProfile stored = accounts.findProfile(profile.getUsername());
+        if (stored == null) {
+            return NetworkMessage.errorResponse(
+                    request,
+                    ProtocolErrorCode.SERVER_STORAGE_ERROR,
+                    "The server saved the account but could not reload the profile."
+            );
+        }
+
+        client.authenticate(stored.getUsername(), request.getAuthToken());
         JsonObject response = new JsonObject();
-        response.add("profile", profile.toJson());
+        response.add("profile", stored.toJson());
         return NetworkMessage.response(request, response);
     }
 

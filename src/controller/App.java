@@ -147,7 +147,8 @@ public class App {
         );
         settingsController = new SettingsMenuController(userService);
         newsController = new NewsMenuController(userService);
-        profileController = new ProfileMenuController(userService, passwordService);
+        profileController = new ProfileMenuController(
+                userService, passwordService, onlineAccountService);
         greenhouseBoostService = new GreenhouseBoostService(userService);
         plantSpecSource = new DefaultPlantSpecSource(plantRepository);
         zombieSpecSource = new DefaultZombieSpecSource(zombieRepository);
