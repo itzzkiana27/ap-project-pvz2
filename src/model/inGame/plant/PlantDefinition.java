@@ -54,6 +54,10 @@ public class PlantDefinition {
         this.bonus = bonus;
     }
 
+    public String getBaseAbility() {
+        return baseAbility;
+    }
+
     public int getId() {
         return id;
     }

@@ -67,6 +67,7 @@ public final class PlantDetailScreen implements Screen {
     private PamPlayer pamPlayer;
     private FileHandle pamRoot;
     private TextureBank pamTextures;
+    private static final String MAIN_MENU_ROOT = "ui/mainmenu/";
 
     private int index;
     private boolean showPreview = true;
@@ -170,12 +171,21 @@ public final class PlantDetailScreen implements Screen {
         model.user.User user = Store.getLoggedInUser();
         int gems = user == null ? 0 : user.getGems();
         int coins = user == null ? 0 : user.getCoins();
+        resources.add(icon(loadTexture(MAIN_MENU_ROOT + "gem.png"), 30f, 39f)).padRight(5f);
         resources.add(Phase2WalletHud.tagGemLabel(
                 new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(18f);
+        resources.add(icon(loadTexture(MAIN_MENU_ROOT + "coin.png"), 30f, 30f)).padRight(5f);
         resources.add(Phase2WalletHud.tagCoinLabel(
                 new Label(String.valueOf(coins), skin, "medium_outline")));
         topBar.add(resources).right();
         return topBar;
+    }
+
+    private Image icon(Texture texture, float width, float height) {
+        Image image = new Image(texture);
+        image.setScaling(Scaling.fit);
+        image.setSize(width, height);
+        return image;
     }
 
     // ---------------------------------------------------------------- left column
@@ -214,7 +224,7 @@ public final class PlantDetailScreen implements Screen {
         findMoreButton.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {
-                toast.showInfo("Seed packet store is not connected yet.");
+                game.setScreen(new ShopScreen(game, app));
             }
         });
         column.add(findMoreButton).width(320f).height(75f).padTop(14f);
@@ -325,10 +335,13 @@ public final class PlantDetailScreen implements Screen {
 
         column.add(buildPlantFoodRow(definition)).left().width(520f).padBottom(16f).row();
 
-        // NOTE: the mockup's plain-description line (e.g. "Kernel-pults fling corn
-        // kernels...") would read from PlantDefinition's baseAbility field, but that
-        // field has no public getter today. Add one (getBaseAbility()) to wire this
-        // row back in; omitted for now rather than guessing at an accessor name.
+        String ability = definition.getBaseAbility();
+        if (ability != null && !ability.isBlank()) {
+            Label abilityLabel = new Label(ability, skin);
+            abilityLabel.setWrap(true);
+            abilityLabel.setColor(1f, 0.92f, 0.55f, 1f); // yellow flavor-text tone from the mockup
+            column.add(abilityLabel).left().width(520f).padBottom(8f).row();
+        }
 
         return column;
     }

@@ -60,6 +60,7 @@ public final class ZombieDetailScreen implements Screen {
     private static final String ASSET_ROOT = "ui/collection/";
     private static final String ZOMBIE_ICON_ROOT = "ui/collection/zombies/";
     private static final String ADVENTURE_ROOT = "ui/adventure/";
+    private static final String MAIN_MENU_ROOT = "ui/mainmenu/";
 
     private final PvzGame game;
     private final App app;
@@ -172,12 +173,21 @@ public final class ZombieDetailScreen implements Screen {
         model.user.User user = Store.getLoggedInUser();
         int gems = user == null ? 0 : user.getGems();
         int coins = user == null ? 0 : user.getCoins();
+        resources.add(icon(loadTexture(MAIN_MENU_ROOT + "gem.png"), 30f, 39f)).padRight(5f);
         resources.add(Phase2WalletHud.tagGemLabel(
                 new Label(String.valueOf(gems), skin, "medium_outline"))).padRight(18f);
+        resources.add(icon(loadTexture(MAIN_MENU_ROOT + "coin.png"), 30f, 30f)).padRight(5f);
         resources.add(Phase2WalletHud.tagCoinLabel(
                 new Label(String.valueOf(coins), skin, "medium_outline")));
         topBar.add(resources).right();
         return topBar;
+    }
+
+    private Image icon(Texture texture, float width, float height) {
+        Image image = new Image(texture);
+        image.setScaling(Scaling.fit);
+        image.setSize(width, height);
+        return image;
     }
 
     // ---------------------------------------------------------------- left column
