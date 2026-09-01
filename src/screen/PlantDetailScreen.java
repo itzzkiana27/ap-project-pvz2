@@ -1,5 +1,12 @@
 package screen;
 
+import screen.PamAssetQuality;
+import com.badlogic.gdx.files.FileHandle;
+import model.enums.PlantType;
+import pvz.libpvz.pam.PamPlayer;
+import pvz.libpvz.textures.TextureBank;
+import screen.gameplay.PamEnvironmentActor;
+import screen.gameplay.PlantAnimationCatalog;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.GL20;
@@ -57,6 +64,9 @@ public final class PlantDetailScreen implements Screen {
     private final CollectionMenuController controller;
     private final List<PlantCollectionView> views;
     private final List<Texture> textures = new ArrayList<>();
+    private PamPlayer pamPlayer;
+    private FileHandle pamRoot;
+    private TextureBank pamTextures;
 
     private int index;
     private boolean showPreview = true;
@@ -86,7 +96,29 @@ public final class PlantDetailScreen implements Screen {
         background.setScaling(Scaling.fill);
         background.setFillParent(true);
         stage.addActor(background);
+        initializePam();
         buildScreen();
+    }
+
+    private void initializePam() {
+        try {
+            FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) {
+                assets = Gdx.files.local("pvz-asset-browser/pvz-assets");
+            }
+            if (!assets.exists()) {
+                pamRoot = null;
+                pamPlayer = null;
+                return;
+            }
+            pamRoot = assets;
+            pamTextures = new TextureBank(screen.PamAssetQuality.bestResolution(assets), assets);
+            pamPlayer = new PamPlayer(pamTextures, assets);
+        } catch (RuntimeException exception) {
+            pamRoot = null;
+            pamPlayer = null;
+            Gdx.app.error("PlantDetailScreen", "Could not initialize PAM assets", exception);
+        }
     }
 
     private PlantCollectionView current() {
@@ -164,10 +196,7 @@ public final class PlantDetailScreen implements Screen {
                 )
         );
 
-        Image plantImage = new Image(loadTexture(PLANT_ICON_ROOT
-                + view.getDefinition().getType().name().toLowerCase(Locale.ROOT) + ".png"));
-        plantImage.setScaling(Scaling.fit);
-        portrait.add(plantImage).size(120f).pad(20f);
+        portrait.add(buildPlantIdleActor(view.getDefinition().getType())).size(120f).pad(20f);
 
         Stack portraitStack = new Stack();
         portraitStack.add(portrait);
@@ -191,6 +220,38 @@ public final class PlantDetailScreen implements Screen {
         column.add(findMoreButton).width(320f).height(75f).padTop(14f);
 
         return column;
+    }
+
+    /**
+     * Live idle animation for the detail portrait, resolved the same way
+     * GameplayScreen resolves gameplay plant idles. Falls back to the static
+     * collection icon (via PamEnvironmentActor's fallback texture) for types
+     * with no PAM in the supplied asset pack (e.g. CAT_TAIL / CATTAIL_MINT).
+     */
+    private Actor buildPlantIdleActor(PlantType type) {
+        Texture fallback = loadTexture(PLANT_ICON_ROOT
+                + type.name().toLowerCase(Locale.ROOT) + ".png");
+
+        if (pamPlayer == null || pamRoot == null) {
+            Image image = new Image(fallback);
+            image.setScaling(Scaling.fit);
+            return image;
+        }
+
+        String pamPath = PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
+        if (pamPath == null) {
+            Image image = new Image(fallback);
+            image.setScaling(Scaling.fit);
+            return image;
+        }
+
+        String idleClip = PlantAnimationCatalog.clipName(type, screen.gameplay.PlantAnimationState.IDLE);
+        PamEnvironmentActor actor = new PamEnvironmentActor(
+                pamPlayer, pamPath, idleClip, 0.62f, 0f, 0f);
+        actor.setFallbackTexture(fallback);
+        actor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+        actor.resumeIdleCycle();
+        return actor;
     }
 
     private Table buildSeedPacketBar(PlantCard card) {
@@ -441,6 +502,9 @@ public final class PlantDetailScreen implements Screen {
     public void render(float delta) {
         Gdx.gl.glClearColor(0.02f, 0.04f, 0.09f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
         stage.act(delta);
         stage.draw();
     }
@@ -461,6 +525,9 @@ public final class PlantDetailScreen implements Screen {
         }
         for (Texture texture : textures) {
             texture.dispose();
+        }
+        if (pamTextures != null) {
+            pamTextures.dispose();
         }
     }
 }

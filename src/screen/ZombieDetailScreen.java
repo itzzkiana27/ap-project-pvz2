@@ -1,5 +1,19 @@
 package screen;
 
+import com.badlogic.gdx.files.FileHandle;
+import pvz.libpvz.pam.PamPlayer;
+import pvz.libpvz.textures.TextureBank;
+import screen.PamAssetQuality;
+import screen.gameplay.PamEnvironmentActor;
+import screen.gameplay.ZombieAnimationCatalog;
+import screen.gameplay.ZombieAnimationInfo;
+import screen.gameplay.ZombieGraphicsRegistry;
+import screen.gameplay.ZombieRenderable;
+import screen.gameplay.ZombieVisualState;
+import model.enums.ZombieType;
+import model.inGame.zombie.ZombieArmorPart;
+
+import java.util.List;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.GL20;
@@ -51,6 +65,10 @@ public final class ZombieDetailScreen implements Screen {
     private final App app;
     private final List<ZombieDefinition> views;
     private final List<Texture> textures = new ArrayList<>();
+    private PamPlayer pamPlayer;
+    private FileHandle pamRoot;
+    private TextureBank pamTextures;
+    private List<ZombieAnimationInfo> zombieAnimations;
 
     private int index;
 
@@ -78,7 +96,31 @@ public final class ZombieDetailScreen implements Screen {
         background.setFillParent(true);
         stage.addActor(background);
 
+        initializePam();
         buildScreen();
+    }
+
+    private void initializePam() {
+        try {
+            FileHandle assets = Gdx.files.internal("pvz-asset-browser/pvz-assets");
+            if (!assets.exists()) {
+                assets = Gdx.files.local("pvz-asset-browser/pvz-assets");
+            }
+            if (!assets.exists()) {
+                pamRoot = null;
+                pamPlayer = null;
+                return;
+            }
+            pamRoot = assets;
+            pamTextures = new TextureBank(PamAssetQuality.bestResolution(assets), assets);
+            pamPlayer = new PamPlayer(pamTextures, assets);
+            zombieAnimations = ZombieAnimationCatalog.load();
+        } catch (RuntimeException exception) {
+            pamRoot = null;
+            pamPlayer = null;
+            zombieAnimations = null;
+            Gdx.app.error("ZombieDetailScreen", "Could not initialize PAM assets", exception);
+        }
     }
 
     private ZombieDefinition current() {
@@ -155,10 +197,7 @@ public final class ZombieDetailScreen implements Screen {
                 )
         );
 
-        Image zombieImage = new Image(loadTexture(ZOMBIE_ICON_ROOT
-                + definition.getType().name().toLowerCase(Locale.ROOT) + ".png"));
-        zombieImage.setScaling(Scaling.fit);
-        portrait.add(zombieImage).size(120f).pad(20f);
+        portrait.add(buildZombieIdleActor(definition)).size(120f).pad(20f);
 
         Stack portraitStack = new Stack();
         portraitStack.add(portrait);
@@ -173,6 +212,83 @@ public final class ZombieDetailScreen implements Screen {
         column.add(buildZombieStats(definition)).width(320f).padTop(14f);
 
         return column;
+    }
+
+    /**
+     * Live idle animation, resolved through the same ZombieGraphicsRegistry
+     * used by gameplay. Since the detail screen has no live Zombie/ZombieInstance,
+     * a minimal static ZombieRenderable stands in — dead=false, no armor/state
+     * flags set, so the registry naturally falls into each type's plain idle/walk.
+     */
+    private Actor buildZombieIdleActor(ZombieDefinition definition) {
+        Texture fallback = loadTexture(ZOMBIE_ICON_ROOT
+                + definition.getType().name().toLowerCase(Locale.ROOT) + ".png");
+
+        if (pamPlayer == null || zombieAnimations == null || zombieAnimations.isEmpty()) {
+            Image image = new Image(fallback);
+            image.setScaling(Scaling.fit);
+            return image;
+        }
+
+        ZombieRenderable stub = new StaticZombieRenderable(definition.getType());
+        ZombieAnimationInfo info = ZombieGraphicsRegistry.resolveAnimation(stub, zombieAnimations);
+        if (info == null) {
+            Image image = new Image(fallback);
+            image.setScaling(Scaling.fit);
+            return image;
+        }
+
+        String clip = pickClip(info, ZombieGraphicsRegistry.clipCandidates(stub, ZombieVisualState.IDLE));
+        if (clip == null) {
+            Image image = new Image(fallback);
+            image.setScaling(Scaling.fit);
+            return image;
+        }
+
+        PamEnvironmentActor actor = new PamEnvironmentActor(
+                pamPlayer, info.getPath(), clip, 0.62f, 0f, 0f);
+        actor.setFallbackTexture(fallback);
+        return actor;
+    }
+
+    private String pickClip(ZombieAnimationInfo info, String[] candidates) {
+        for (String candidate : candidates) {
+            for (String available : info.getClips()) {
+                if (candidate.equalsIgnoreCase(available)) {
+                    return available;
+                }
+            }
+        }
+        return info.getClips().isEmpty() ? null : info.getClips().get(0);
+    }
+
+    /** Minimal static stand-in for the detail screen: no live combat state. */
+    private static final class StaticZombieRenderable implements ZombieRenderable {
+        private final ZombieType type;
+
+        StaticZombieRenderable(ZombieType type) {
+            this.type = type;
+        }
+
+        @Override public long getId() { return 0L; }
+        @Override public ZombieType getType() { return type; }
+        @Override public int getRow() { return 0; }
+        @Override public double getX() { return 0; }
+        @Override public int getDirection() { return -1; }
+        @Override public boolean isDead() { return false; }
+        @Override public int getHealth() { return 1; }
+        @Override public int getMaxHealth() { return 1; }
+        @Override public List<ZombieArmorPart> getArmorParts() { return List.of(); }
+        @Override public ZombieArmorPart findArmorPart(String name) { return null; }
+        @Override public boolean getBooleanState(String key) { return false; }
+        @Override public int getIntState(String key, int defaultValue) { return defaultValue; }
+        @Override public boolean hasState(String key) { return false; }
+        @Override public boolean isFrozen() { return false; }
+        @Override public boolean isSlowed() { return false; }
+        @Override public boolean isStunned() { return false; }
+        @Override public boolean isPoisoned() { return false; }
+        @Override public boolean isHypnotized() { return false; }
+        @Override public double getSpeedTilesPerSecond() { return 0; }
     }
 
     private String chapterLabel(ZombieDefinition definition) {
@@ -303,8 +419,24 @@ public final class ZombieDetailScreen implements Screen {
     public void render(float delta) {
         Gdx.gl.glClearColor(0.02f, 0.04f, 0.09f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        if (pamTextures != null) {
+            pamTextures.update();
+        }
         stage.act(delta);
         stage.draw();
+    }
+
+    @Override
+    public void dispose() {
+        if (stage != null) {
+            stage.dispose();
+        }
+        for (Texture texture : textures) {
+            texture.dispose();
+        }
+        if (pamTextures != null) {
+            pamTextures.dispose();
+        }
     }
 
     @Override
@@ -316,13 +448,5 @@ public final class ZombieDetailScreen implements Screen {
     @Override public void resume() { }
     @Override public void hide() { }
 
-    @Override
-    public void dispose() {
-        if (stage != null) {
-            stage.dispose();
-        }
-        for (Texture texture : textures) {
-            texture.dispose();
-        }
-    }
+
 }
