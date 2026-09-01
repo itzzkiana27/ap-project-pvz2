@@ -195,9 +195,11 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
             return;
         }
         plant.markAttacked();
+        int attackId = engine.newAttackId(); // see helper below
         for (Zombie zombie : engine.getZombiesInArea(plant.getPosition(), 0, 1)) {
             if (zombie.getRow() == plant.getPosition().getRow()) {
                 zombie.receiveDamage(boostedDamage(plant, engine), DamageType.FIRE, engine);
+                zombie.markKillerAttackId(attackId);
                 zombie.onFireHit(engine);
             }
         }

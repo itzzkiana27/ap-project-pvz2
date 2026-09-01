@@ -1,5 +1,9 @@
 package screen;
 
+import screen.gameplay.PamEnvironmentActor;
+import screen.gameplay.PlantAnimationCatalog;
+import screen.gameplay.PlantAnimationState;
+import screen.gameplay.PlantIconCatalog;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.files.FileHandle;
@@ -65,15 +69,6 @@ public final class ShopScreen implements Screen {
     private static final String ROOT = "ui/shop/";
     private static final String MAIN_MENU_ROOT = "ui/mainmenu/";
 
-    private static final String PAM_SUNFLOWER = "768/INITIAL/PLANT/SUNFLOWER/SUNFLOWER.PAM";
-    private static final String PAM_PEASHOOTER = "768/INITIAL/PLANT/PEASHOOTER/PEASHOOTER.PAM";
-    private static final String PAM_WALLNUT = "768/INITIAL/PLANT/WALLNUT/WALLNUT.PAM";
-    private static final String PAM_PUFFSHROOM = "768/INITIAL/PLANT/PUFFSHROOM/PUFFSHROOM.PAM";
-    private static final String PAM_LILYPAD = "768/FULL/PLANT/LILYPAD/LILYPAD.PAM";
-    private static final String PAM_POTATOMINE = "768/INITIAL/PLANT/POTATOMINE/POTATOMINE.PAM";
-    private static final String PAM_BONKCHOY = "768/INITIAL/PLANT/BONKCHOY/BONKCHOY.PAM";
-    private static final String PAM_KERNELPULT = "768/INITIAL/PLANT/KERNALPULT/KERNALPULT.PAM";
-
     private static final Color BODY_TEXT = new Color(0.28f, 0.17f, 0.07f, 1f);
 
     // Compact layout approved for the moonlit-garden shop background.
@@ -84,6 +79,7 @@ public final class ShopScreen implements Screen {
     private static final float PRODUCT_CARD_SCALE = 0.65f;
     private static final float PRODUCT_CARD_W = 194f * PRODUCT_CARD_SCALE;
     private static final float PRODUCT_CARD_H = 390f * PRODUCT_CARD_SCALE;
+    private static final float SHOP_PLANT_SCALE = 0.50f;
 
     private final PvzGame game;
     private final App app;
@@ -103,7 +99,9 @@ public final class ShopScreen implements Screen {
 
     private TextureBank pamTextures;
     private PamPlayer pamPlayer;
+    private FileHandle pamRoot;
     private boolean pamAvailable;
+
 
     public ShopScreen(PvzGame game, App app) {
         this.game = game;
@@ -132,13 +130,16 @@ public final class ShopScreen implements Screen {
             }
             if (!assets.exists()) {
                 pamAvailable = false;
+                pamRoot = null;
                 return;
             }
+            pamRoot = assets;
             pamTextures = new TextureBank(PamAssetQuality.bestResolution(assets), assets);
             pamPlayer = new PamPlayer(pamTextures, assets);
             pamAvailable = true;
         } catch (RuntimeException ex) {
             pamAvailable = false;
+            pamRoot = null;
             Gdx.app.error("ShopScreen", "Could not initialize libPVZ plant rendering", ex);
         }
     }
@@ -467,24 +468,32 @@ public final class ShopScreen implements Screen {
 
     private void addPlantArtworkAt(Group content, PlantDefinition plant,
                                    float x, float y, float width, float height, float multiplier) {
-        PamSpec spec = pamSpec(plant.getType());
-        if (pamAvailable && spec != null) {
-            ensurePamLoaded(spec.path());
-            PamPlantActor actor = new PamPlantActor(
-                    pamPlayer,
-                    spec.path(),
-                    spec.clip(),
-                    spec.scale() * multiplier,
-                    spec.yOffset()
-            );
+        PlantType type = plant.getType();
+        Texture fallback = loadTexture(PlantIconCatalog.assetPath(type));
+
+        String pamPath = pamAvailable && pamRoot != null
+                ? PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot)
+                : null;
+
+        if (pamPath != null) {
+            ensurePamLoaded(pamPath);
+            String idleClip = PlantAnimationCatalog.clipName(type, PlantAnimationState.IDLE);
+            PamEnvironmentActor actor = new PamEnvironmentActor(
+                    pamPlayer, pamPath, idleClip, SHOP_PLANT_SCALE * multiplier, 0f, 0f);
+            actor.setFallbackTexture(fallback);
+            actor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
+            actor.resumeIdleCycle();
             actor.setBounds(x, y, width, height);
             content.addActor(actor);
-        } else {
-            Image fallback = new Image(loadTexture(ROOT + "plant_food_real.png"));
-            fallback.setScaling(Scaling.fit);
-            fallback.setBounds(x + width * 0.2f, y + 10f, width * 0.6f, height * 0.75f);
-            content.addActor(fallback);
+            return;
         }
+
+        // No PAM for this type (or PAM assets unavailable) — use the same
+        // collection icon PlantDetailScreen/CollectionScreen fall back to.
+        Image fallbackImage = new Image(fallback);
+        fallbackImage.setScaling(Scaling.fit);
+        fallbackImage.setBounds(x + width * 0.2f, y + 10f, width * 0.6f, height * 0.75f);
+        content.addActor(fallbackImage);
     }
 
     private void addCenteredImage(Group content, String path,
@@ -857,32 +866,6 @@ public final class ShopScreen implements Screen {
         }
     }
 
-    private PamSpec pamSpec(PlantType type) {
-        if (type == null) {
-            return new PamSpec(PAM_SUNFLOWER, "idle", 0.48f, 4f);
-        }
-        return switch (type) {
-            case SUNFLOWER, TWIN_SUNFLOWER, SUN_SHROOM, PRIMAL_SUNFLOWER, GOLD_BLOOM ->
-                    new PamSpec(PAM_SUNFLOWER, "idle", 0.48f, 4f);
-            case PEASHOOTER, REPEATER, THREEPEATER, SNOW_PEA, ROTOBAGA, PEA_POD, SPLIT_PEA,
-                    CITRON, CAULIPOWER, ELECTRIC_BLUEBERRY, BOWLING_BULB, FIRE_PEASHOOTER,
-                    STARFRUIT, GOO_PEASHOOTER, MEGA_GATLING_PEA ->
-                    new PamSpec(PAM_PEASHOOTER, "idle", 0.47f, 6f);
-            case WALL_NUT, TALL_NUT, ENDURIAN, GARLIC, SWEET_POTATO, EXPLODE_O_NUT, PUMPKIN ->
-                    new PamSpec(PAM_WALLNUT, "idle", 0.51f, -2f);
-            case PUFF_SHROOM, FUME_SHROOM, MAGNET_SHROOM, HYPNO_SHROOM, ICE_SHROOM,
-                    DOOM_SHROOM -> new PamSpec(PAM_PUFFSHROOM, "idle_stage1", 0.50f, 6f);
-            case LILY_PAD, SEA_SHROOM, TANGLE_KELP -> new PamSpec(PAM_LILYPAD, "idle3", 0.54f, -8f);
-            case POTATO_MINE, PRIMAL_POTATO_MINE, HOT_POTATO, CHERRY_BOMB, SQUASH,
-                    GRAPESHOT, JALAPENO -> new PamSpec(PAM_POTATOMINE, "idle", 0.50f, 1f);
-            case CABBAGE_PULT, KERNEL_PULT, MELON_PULT, WINTER_MELON, PEPPER_PULT ->
-                    new PamSpec(PAM_KERNELPULT, "idle", 0.45f, 5f);
-            case BONK_CHOY, PHAT_BEET, CHOMPER, WASABI_WHIP, KIWIBEAST, CACTUS ->
-                    new PamSpec(PAM_BONKCHOY, "idle", 0.48f, 5f);
-            default -> new PamSpec(PAM_SUNFLOWER, "idle", 0.48f, 4f);
-        };
-    }
-
     private void closeModal() {
         if (modal != null) {
             modal.remove();
@@ -991,6 +974,4 @@ public final class ShopScreen implements Screen {
             return new ProductEntry(ShopItem.DAILY, plant, false);
         }
     }
-
-    private record PamSpec(String path, String clip, float scale, float yOffset) { }
 }

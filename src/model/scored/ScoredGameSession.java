@@ -177,7 +177,7 @@ public final class ScoredGameSession {
     }
     private void tickCombatEngine(TickContext context) {
         long tick = context.getCurrentTick() + 1;
-// Step 1: drop mirrors whose ZombieInstance is already gone.
+
         Set<Long> liveIds = new HashSet<>();
         for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
             liveIds.add(zi.getId());
@@ -193,12 +193,6 @@ public final class ScoredGameSession {
             }
         }
 
-        // NEW — Step 1b: drop combat-mirror plants whose PlantInstance died or was
-        // removed (e.g. ZombieCombatSystem.destroyPlant nulls the tile slot and
-        // drops the PlantInstance from world.getPlants() on a fatal bite, but
-        // never notifies combatEngine). Without this the mirrored real Plant
-        // keeps existing and attacking/firing projectiles from a tile that's
-        // already empty on the board and on screen.
         for (var it = combatPlants.entrySet().iterator(); it.hasNext(); ) {
             var entry = it.next();
             String[] coords = entry.getKey().split(",");
@@ -224,19 +218,15 @@ public final class ScoredGameSession {
                 mirror.moveToRow(zi.getRow());
             }
             combatZombieHealthBefore.put(zi.getId(), mirror.getHealth());
+            // NEW — clear stale attribution so a kill this tick only groups with
+            // an attack that actually landed *this* tick, never a leftover id
+            // from an earlier tick (would otherwise wrongly merge an old melee/
+            // AoE kill with an unrelated new one sharing a recycled null state).
+            mirror.markKillerAttackId(null);
         }
 
         combatEngine.tick(1.0 / TickContext.TICKS_PER_SECOND);
 
-        // NEW — bridges two signals from the real Plant onto the matching
-        // PlantInstance, since attackWithPlants() (the old bridge) is disabled
-        // and PlantInstance otherwise never learns anything happened:
-        //  1. "just attacked" -> markAttacked(), so ScoredGameBoardScreen's
-        //     isAttackingWithin(...)-driven idle->attack clip switching works.
-        //  2. "MINT_CLIP" -> mirrored so updateMintAnimation's
-        //     PlantInstance.getState("MINT_CLIP", ...) read reflects
-        //     MintBehavior's real intro/loop/outro progression instead of being
-        //     stuck on its "intro" default forever.
         for (Map.Entry<String, model.inGame.plant.Plant> entry : combatPlants.entrySet()) {
             model.inGame.plant.Plant realPlant = entry.getValue();
             String[] coords = entry.getKey().split(",");
@@ -261,7 +251,13 @@ public final class ScoredGameSession {
             }
         }
 
-        int combatEngineKillsThisTick = 0;
+        // FIXED — groups same-tick kills by the attacking event's own id
+        // (Projectile.id for shots, a per-call attack id for damageArea/
+        // damageLane/manual AoE loops — see Zombie.markKillerAttackId), instead
+        // of the old flat per-tick counter that double-paid alongside
+        // recordSimultaneousKillCount(...) whenever 2+ unrelated attacks
+        // happened to kill on the same tick.
+        Map<Integer, Integer> killsBySource = new HashMap<>();
 
         for (ZombieInstance zi : context.getWorld().getZombieInstances()) {
             if (zi.isDead()) {
@@ -278,7 +274,10 @@ public final class ScoredGameSession {
                 zi.takeDamage(dealt);
                 if (zi.isDead()) {
                     scoreDeath(zi, tick);
-                    combatEngineKillsThisTick++;
+                    Integer source = mirror.getLastKillerAttackId();
+                    if (source != null) {
+                        killsBySource.merge(source, 1, Integer::sum);
+                    }
                 }
             }
 
@@ -289,8 +288,10 @@ public final class ScoredGameSession {
             }
         }
 
-        if (combatEngineKillsThisTick > 0) {
-            score.recordProjectileKillCount(combatEngineKillsThisTick);
+        for (int killedByOneSource : killsBySource.values()) {
+            if (killedByOneSource > 1) {
+                score.recordProjectileKillCount(killedByOneSource);
+            }
         }
     }
     private void expireInstantProducers(TickContext context) {

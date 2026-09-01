@@ -252,6 +252,7 @@ public class Projectile {
             return;
         }
         markKillerSource(zombie, engine);
+        zombie.markKillerAttackId(this.id);   // was markKillerProjectile(this.id)
         effect.apply(this, zombie, engine);
         engine.recordEvent(sourceType + " projectile hit " + zombie.getName() + " for " + damage
                 + effect.statusEffectSuffix() + ".");

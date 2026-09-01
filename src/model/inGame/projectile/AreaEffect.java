@@ -33,9 +33,6 @@ public class AreaEffect implements ProjectileEffect {
                 continue;
             }
 
-            // Match the primary IceEffect/FireEffect semantics for splash
-            // victims as well. Some zombie behaviours react specifically to
-            // elemental hits, not only to the DamageType passed to health.
             if (splashType == DamageType.ICE) {
                 nearby.onIceHit(engine);
             } else if (splashType == DamageType.FIRE) {
@@ -43,14 +40,16 @@ public class AreaEffect implements ProjectileEffect {
             }
 
             nearby.receiveDamage(splashDamage, splashType, engine);
+            nearby.markKillerAttackId(projectile.getId());   // NEW — splash victims share the
+            // same projectile id as the primary
+            // target, so a splash kill correctly
+            // groups as one multi-kill source
             if (splashType == DamageType.ICE) {
                 nearby.applySlow(5.0);
             } else if (splashType == DamageType.FIRE) {
                 nearby.thaw();
             }
 
-            // The primary target already gets an impact marker in Projectile.hit().
-            // Splash targets need their own marker so AoE damage is readable.
             engine.recordProjectileImpact(projectile, nearby.getRow(), nearby.getX(), true);
         }
     }

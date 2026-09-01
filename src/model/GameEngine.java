@@ -152,6 +152,11 @@ public class GameEngine implements MowerState {
         return difficultyLevel;
     }
 
+    // in GameEngine, replace the private nextAreaAttackId with:
+    public int newAttackId() {
+        return -AREA_ATTACK_ID_COUNTER.getAndIncrement();
+    }
+
     /** Real-time speed multiplier contributed by the Phase-1 difficulty setting. */
     public double getDifficultyGameSpeedMultiplier() {
         return DifficultyScaling.gameSpeedMultiplier(difficultyLevel);
@@ -1019,36 +1024,6 @@ public class GameEngine implements MowerState {
         return result;
     }
 
-    public int damageArea(Position center, int rowRadius, int columnRadius, int damage, DamageType type) {
-        int hit = 0;
-        for (Zombie zombie : getZombiesInArea(center, rowRadius, columnRadius)) {
-            zombie.receiveDamage(damage, type, this);
-            if (type == DamageType.FIRE) {
-                zombie.onFireHit(this);
-                zombie.thaw();
-            } else if (type == DamageType.ICE) {
-                zombie.onIceHit(this);
-            }
-            hit++;
-        }
-        return hit;
-    }
-
-    public int damageLane(int row, int damage, DamageType type) {
-        int hit = 0;
-        for (Zombie zombie : getZombiesInLane(row)) {
-            zombie.receiveDamage(damage, type, this);
-            if (type == DamageType.FIRE) {
-                zombie.onFireHit(this);
-                zombie.thaw();
-            } else if (type == DamageType.ICE) {
-                zombie.onIceHit(this);
-            }
-            hit++;
-        }
-        return hit;
-    }
-
     public void freezeAll(double seconds) {
         for (Zombie zombie : zombies) {
             if (!zombie.isDead() && !zombie.isHypnotized()) {
@@ -1487,6 +1462,49 @@ public class GameEngine implements MowerState {
             this.projectile = projectile;
             this.remainingSeconds = remainingSeconds;
         }
+    }
+
+    // NEW — separate id space from Projectile's (which starts at 0 and counts
+// up), so area/lane attack ids can never collide with a projectile id.
+    private static final java.util.concurrent.atomic.AtomicInteger AREA_ATTACK_ID_COUNTER =
+            new java.util.concurrent.atomic.AtomicInteger(1);
+
+    private int nextAreaAttackId() {
+        return -AREA_ATTACK_ID_COUNTER.getAndIncrement();
+    }
+
+    public int damageArea(Position center, int rowRadius, int columnRadius, int damage, DamageType type) {
+        int attackId = nextAreaAttackId();
+        int hit = 0;
+        for (Zombie zombie : getZombiesInArea(center, rowRadius, columnRadius)) {
+            zombie.receiveDamage(damage, type, this);
+            zombie.markKillerAttackId(attackId);
+            if (type == DamageType.FIRE) {
+                zombie.onFireHit(this);
+                zombie.thaw();
+            } else if (type == DamageType.ICE) {
+                zombie.onIceHit(this);
+            }
+            hit++;
+        }
+        return hit;
+    }
+
+    public int damageLane(int row, int damage, DamageType type) {
+        int attackId = nextAreaAttackId();
+        int hit = 0;
+        for (Zombie zombie : getZombiesInLane(row)) {
+            zombie.receiveDamage(damage, type, this);
+            zombie.markKillerAttackId(attackId);
+            if (type == DamageType.FIRE) {
+                zombie.onFireHit(this);
+                zombie.thaw();
+            } else if (type == DamageType.ICE) {
+                zombie.onIceHit(this);
+            }
+            hit++;
+        }
+        return hit;
     }
 
 }
