@@ -221,6 +221,13 @@ public class GameplayController {
                 attributes.put("tileX", String.valueOf(death.getTileX()));
                 attributes.put("row", String.valueOf(death.getRow()));
                 attributes.put("mowerReady", String.valueOf(!world.isLawnMowerUsed(death.getRow())));
+                attributes.put("killerPlant", nullToEmpty(death.getKillerPlantType()));
+                attributes.put("killerFamily", nullToEmpty(death.getKillerPlantFamily()));
+                attributes.put("cause", nullToEmpty(death.getCause()));
+                if (world.getWaveSystem() != null) {
+                    int seconds = (int) world.getWaveSystem().getSecondsSinceFirstWave(world);
+                    attributes.put("secondsSinceFirstWave", String.valueOf(seconds));
+                }
                 if (session != null && session.getLevel() != null
                         && session.getLevel().getWorld() != null) {
                     attributes.put("chapter", session.getLevel().getWorld().getDisplayName());
@@ -304,6 +311,11 @@ public class GameplayController {
         model.enums.PlantType typeB = b == null ? null : b.getEffectiveType();
         return typeA == typeB;
     }
+
+    private static String nullToEmpty(String value) {
+        return value == null ? "" : value;
+    }
+
     private void addUsedPlantAttributes(Map<String, String> attributes, Set<PlantType> used) {
         Set<String> families = new LinkedHashSet<>();
         boolean allNight = !used.isEmpty();

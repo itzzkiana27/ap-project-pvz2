@@ -251,9 +251,20 @@ public class Projectile {
             engine.recordEvent(zombie.getName() + " blocked a " + type + " projectile.");
             return;
         }
+        markKillerSource(zombie, engine);
         effect.apply(this, zombie, engine);
         engine.recordEvent(sourceType + " projectile hit " + zombie.getName() + " for " + damage
                 + effect.statusEffectSuffix() + ".");
+    }
+
+    private void markKillerSource(Zombie zombie, GameEngine engine) {
+        if (sourceType == null) {
+            return;
+        }
+        model.inGame.plant.PlantDefinition definition = engine.getPlantRegistry().findByType(sourceType);
+        String family = definition == null || definition.getBehaviorCategory() == null
+                ? null : definition.getBehaviorCategory().name();
+        zombie.markDamageSource(sourceType.name(), family);
     }
 
     public PlantType getSourceType() {

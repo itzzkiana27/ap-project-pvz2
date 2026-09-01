@@ -235,6 +235,17 @@ public class Zombie implements ZombieRenderable {
         applyEffect(ZombieEffectType.FROZEN, seconds, 0);
     }
 
+    public void markDamageSource(String plantType, String plantFamily) {
+        putState("LAST_KILLER_PLANT", plantType);
+        putState("LAST_KILLER_FAMILY", plantFamily);
+    }
+    public void markLawnmowerKill() {
+        putState("LAST_KILL_CAUSE", "lawnmower");
+    }
+    public String getLastKillerPlant() { return (String) state.get("LAST_KILLER_PLANT"); }
+    public String getLastKillerFamily() { return (String) state.get("LAST_KILLER_FAMILY"); }
+    public String getLastKillCause() { return (String) state.get("LAST_KILL_CAUSE"); }
+
     /**
      * Encases a zombie in the chapter's breakable Frostbite ice block.
      * This is intentionally separate from ordinary temporary freeze effects.

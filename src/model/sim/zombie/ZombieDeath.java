@@ -12,25 +12,22 @@ public final class ZombieDeath {
     private final double deathX;
     private final boolean glowing;
     private final boolean cheatKill;
+    private final String killerPlantType;
+    private final String killerPlantFamily;
+    private final String cause;
 
-    public ZombieDeath(ZombieSpec spec, int tileX, int row, boolean glowing, boolean cheatKill) {
-        this(spec, tileX, row, tileX + 0.5, glowing, cheatKill);
+    public ZombieDeath(ZombieSpec spec, int tileX, int row, double deathX,
+                       boolean glowing, boolean cheatKill,
+                       String killerPlantType, String killerPlantFamily, String cause) {
+        this.spec = spec; this.tileX = tileX; this.row = row; this.deathX = deathX;
+        this.glowing = glowing; this.cheatKill = cheatKill;
+        this.killerPlantType = killerPlantType;
+        this.killerPlantFamily = killerPlantFamily;
+        this.cause = cause;
     }
 
-    public ZombieDeath(
-            ZombieSpec spec,
-            int tileX,
-            int row,
-            double deathX,
-            boolean glowing,
-            boolean cheatKill
-    ) {
-        this.spec = spec;
-        this.tileX = tileX;
-        this.row = row;
-        this.deathX = deathX;
-        this.glowing = glowing;
-        this.cheatKill = cheatKill;
+    public ZombieDeath(ZombieSpec spec, int tileX, int row, boolean glowing, boolean cheatKill) {
+        this(spec, tileX, row, tileX + 0.5, glowing, cheatKill, null, null, null);
     }
 
     public ZombieSpec getSpec() {
@@ -56,5 +53,17 @@ public final class ZombieDeath {
 
     public boolean isCheatKill() {
         return cheatKill;
+    }
+
+    public String getKillerPlantType() {
+        return killerPlantType;
+    }
+
+    public String getKillerPlantFamily() {
+        return killerPlantFamily;
+    }
+
+    public String getCause() {
+        return cause;
     }
 }

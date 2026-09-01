@@ -114,6 +114,10 @@ public class GameEngine implements MowerState {
         this.waveSystem = waveSystem;
     }
 
+    public WaveSystem getWaveSystem() {
+        return waveSystem;
+    }
+
     /** Starts the shared two-row Phase-2 Zomboss runtime. */
     public void startZombossBattle(model.config.GameWorld world) {
         zombossState = new ZombossState(world);
@@ -740,7 +744,8 @@ public class GameEngine implements MowerState {
         model.sim.zombie.ZombieSpec spec = model.sim.zombie.ZombieSpec.fromDefinition(zombie.getDefinition());
         pendingDeaths.add(new model.sim.zombie.ZombieDeath(
                 spec, zombie.getColumn(), zombie.getRow(), zombie.getX(),
-                zombie.getBooleanState("GLOWING"), cheatKill));
+                zombie.getBooleanState("GLOWING"), cheatKill,
+                zombie.getLastKillerPlant(), zombie.getLastKillerFamily(), zombie.getLastKillCause()));
         zombieKillCount++;
     }
 

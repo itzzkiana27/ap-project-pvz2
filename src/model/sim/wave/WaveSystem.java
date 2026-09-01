@@ -37,11 +37,14 @@ public class WaveSystem {
         this.specSource = specSource;
     }
 
+    private double firstWaveStartSeconds = -1.0;
+
     public void tick(GameEngine engine) {
         if (!engine.isRunning() || !engine.areWavesStarted()) {
             return;
         }
         if (!started) {
+            firstWaveStartSeconds = engine.getElapsedSeconds();
             startWave(engine, 1);
             started = true;
             return;
@@ -53,6 +56,12 @@ public class WaveSystem {
         if (allWavesSpawned && !engine.hasHostileZombiesRemaining()) {
             declareWin(engine);
         }
+    }
+
+    public double getSecondsSinceFirstWave(GameEngine engine) {
+        return firstWaveStartSeconds < 0
+                ? Double.MAX_VALUE
+                : engine.getElapsedSeconds() - firstWaveStartSeconds;
     }
 
     private boolean shouldStartNextWave(GameEngine engine) {
