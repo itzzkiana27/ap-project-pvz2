@@ -47,9 +47,10 @@ public final class ScoredGameSession {
     private int deathsThisTick;
     private State state = State.READY;
     private boolean settled;
-    private static final double PROJECTILE_SPEED_TILES_PER_SECOND = 20.0;
     private static final int COMBAT_MIRROR_HEALTH = 1_000_000_000;
     private static final double COMBAT_EFFECT_SYNC_SECONDS = 0.2;
+    private boolean[] previousMowerUsed;
+    private final Map<Integer, List<ZombieInstance>> preMowerRowZombies = new HashMap<>();
 
     private final GameEngine combatEngine = new GameEngine();
 
@@ -154,7 +155,9 @@ public final class ScoredGameSession {
         simulation.register(this::advancePlantAges);
         simulation.register(this::spawnAndAttack);
         simulation.register(new ZombieSpecialSystem());
+        simulation.register(this::snapshotBeforeMower);
         simulation.register(new ZombieCombatSystem());
+        simulation.register(this::scoreMowerKills);
         simulation.register(this::advanceProjectiles);
         simulation.register(this::tickCombatEngine);   // NEW — real Adventure-parity combat
         simulation.register(this::expireInstantProducers);
@@ -165,6 +168,45 @@ public final class ScoredGameSession {
         result.appendToMessage("started daily scored game for " + date
                 + "; selected plants: " + selection.getChosen());
         return result;
+    }
+
+    private void snapshotBeforeMower(TickContext context) {
+        SimulationWorld world = context.getWorld();
+        if (!world.isRunning()) {
+            return;
+        }
+        if (previousMowerUsed == null) {
+            previousMowerUsed = new boolean[world.getRows()];
+        }
+        preMowerRowZombies.clear();
+        for (ZombieInstance zombie : world.getZombieInstances()) {
+            if (zombie.isDead() || zombie.isBoss() || world.isLawnMowerUsed(zombie.getRow())) {
+                continue;
+            }
+            preMowerRowZombies
+                    .computeIfAbsent(zombie.getRow(), row -> new ArrayList<>())
+                    .add(zombie);
+        }
+    }
+
+    private void scoreMowerKills(TickContext context) {
+        SimulationWorld world = context.getWorld();
+        if (previousMowerUsed == null) {
+            return;
+        }
+        long tick = context.getCurrentTick() + 1;
+        for (int row = 0; row < world.getRows(); row++) {
+            boolean usedNow = world.isLawnMowerUsed(row);
+            if (usedNow && !previousMowerUsed[row]) {
+                List<ZombieInstance> mowed = preMowerRowZombies.get(row);
+                if (mowed != null) {
+                    for (ZombieInstance zombie : mowed) {
+                        scoreDeath(zombie, tick);
+                    }
+                }
+            }
+            previousMowerUsed[row] = usedNow;
+        }
     }
 
     private void advancePlantAges(TickContext context) {

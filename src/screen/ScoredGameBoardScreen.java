@@ -309,10 +309,11 @@ public final class ScoredGameBoardScreen implements Screen {
     }
 
     private void checkForMiowPointAward(String message) {
-        Integer amount = ScoredGameAward.parseAwardedAmount(message);
-
-        if (amount != null && miowLayer != null) {
-            miowLayer.award(amount);
+        if (miowLayer == null) {
+            return;
+        }
+        for (ScoredGameAward.Award award : ScoredGameAward.parseAwards(message)) {
+            miowLayer.award(award.pattern(), award.amount());
         }
     }
 
@@ -561,9 +562,7 @@ public final class ScoredGameBoardScreen implements Screen {
                         }
                         Result<String> result = scoredGameController.plant(type.name(), cell[1], cell[0]);
                         checkForMiowPointAward(result.getMessage());
-                        showAction(ScoredGameAward.stripAwardMarker(result.getMessage()));
-// No manual spawn here — the next render() frame's syncMissingPlantActors(...)
-// reads the tile's actual support/stacked slot and spawns the correct role.
+                        showAction(ScoredGameAward.stripAwardMarkers(result.getMessage()));
                     }
                 }
         );
@@ -722,9 +721,8 @@ public final class ScoredGameBoardScreen implements Screen {
         Result<List<String>> advanced = scoredGameController.advance(ticks);
         if (advanced.getStatus() && !advanced.getData().isEmpty()) {
             String last = advanced.getData().get(advanced.getData().size() - 1);
-            showAction(ScoredGameAward.stripAwardMarker(last));
+            showAction(ScoredGameAward.stripAwardMarkers(last));
         }
-        // The marker lives on the Result's own message, not in the per-tick data list.
         checkForMiowPointAward(advanced.getMessage());
     }
 

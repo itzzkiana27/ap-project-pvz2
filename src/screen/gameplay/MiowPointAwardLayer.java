@@ -9,12 +9,23 @@ import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.utils.Align;
+import model.scored.ScorePattern;
 import pvz.libpvz.pam.PamPlayer;
+
+import java.util.Map;
 
 public final class MiowPointAwardLayer extends Group {
 
-    private static final String PAM_PATH =
-            "768/FULL/UI/LEVELOFTHEDAY/PRIZE_EGG_MEGAPINATA/PRIZE_EGG_MEGAPINATA.PAM";
+    private static final Map<ScorePattern, String> PAM_PATH_BY_PATTERN = Map.of(
+            ScorePattern.QUICK_KILL,
+            "768/FULL/UI/LEVELOFTHEDAY/PRIZE_EGG_MEGAPINATA/PRIZE_EGG_MEGAPINATA.PAM",
+            ScorePattern.SIMULTANEOUS_KILLS,
+            "768/FULL/UI/LEVELOFTHEDAY/PRIZE_HALLOWEEN_MEGA_PINATA/PRIZE_HALLOWEEN_MEGA_PINATA.PAM",
+            ScorePattern.MULTI_KILL_PROJECTILE,
+            "768/FULL/UI/LEVELOFTHEDAY/PRIZE_MEGA_PINATA/PRIZE_MEGA_PINATA.PAM"
+    );
+    private static final String DEFAULT_PAM_PATH =
+            "768/FULL/UI/LEVELOFTHEDAY/PRIZE_MEGA_PINATA/PRIZE_MEGA_PINATA.PAM";
 
     private static final float ENTER_SECONDS = 1.0f;
     private static final float IDLE_SECONDS = 1.0f;
@@ -29,6 +40,7 @@ public final class MiowPointAwardLayer extends Group {
     private final Skin skin;
 
     private int pendingAmount;
+    private ScorePattern activePattern;
     private Label activePointsLabel;
 
     private enum State { HIDDEN, ENTERING, IDLE, HIT, SHOWING_POINTS }
@@ -43,17 +55,10 @@ public final class MiowPointAwardLayer extends Group {
         setVisible(false);
     }
 
-    /**
-     * Announces a MiowPoint gain in real time. If nothing is currently
-     * showing, plays the full enter->idle->hit->points sequence from
-     * scratch. If an award is already in flight, the new amount is folded
-     * into the running total instead of queueing a separate playback —
-     * kills can happen more often than the ~5.5s full animation takes, so
-     * queueing would just backlog every award until the game paused.
-     */
-    public void award(int amount) {
+    public void award(ScorePattern pattern, int amount) {
         if (state == State.HIDDEN) {
             pendingAmount = amount;
+            activePattern = pattern;
             beginSequence();
             return;
         }
@@ -61,10 +66,8 @@ public final class MiowPointAwardLayer extends Group {
         pendingAmount += amount;
         if (state == State.SHOWING_POINTS && activePointsLabel != null) {
             activePointsLabel.setText("+" + pendingAmount + " MIOWPOINTS!");
-            schedulePointsDismiss(); // give the player time to read the updated total
+            schedulePointsDismiss();
         }
-        // else: still in ENTERING/IDLE/HIT — pendingAmount is already
-        // updated and will be shown correctly once revealPoints() runs.
     }
 
     private void beginSequence() {
@@ -145,7 +148,6 @@ public final class MiowPointAwardLayer extends Group {
         schedulePointsDismiss();
     }
 
-    /** (Re)starts the visible-then-fade-then-dismiss countdown on the active label. */
     private void schedulePointsDismiss() {
         if (activePointsLabel == null) return;
         activePointsLabel.clearActions();
@@ -162,6 +164,7 @@ public final class MiowPointAwardLayer extends Group {
         clearChildren();
         clearActions();
         activePointsLabel = null;
+        activePattern = null;
         state = State.HIDDEN;
         setVisible(false);
     }
@@ -171,13 +174,14 @@ public final class MiowPointAwardLayer extends Group {
             Gdx.app.log("MIOW", "pamPlayer or pamRoot is null");
             return null;
         }
-        FileHandle direct = pamRoot.child(PAM_PATH);
-        FileHandle images = pamRoot.child("IMAGES").child(PAM_PATH);
+        String pamPath = PAM_PATH_BY_PATTERN.getOrDefault(activePattern, DEFAULT_PAM_PATH);
+        FileHandle direct = pamRoot.child(pamPath);
+        FileHandle images = pamRoot.child("IMAGES").child(pamPath);
         if (!direct.exists() && !images.exists()) {
-            Gdx.app.error("MIOW", "PAM NOT FOUND: " + PAM_PATH);
+            Gdx.app.error("MIOW", "PAM NOT FOUND: " + pamPath);
             return null;
         }
-        PamEnvironmentActor actor = new PamEnvironmentActor(pamPlayer, PAM_PATH, clip, SCALE, 0f, 0f);
+        PamEnvironmentActor actor = new PamEnvironmentActor(pamPlayer, pamPath, clip, SCALE, 0f, 0f);
         actor.setBounds(0f, 0f, ACTOR_SIZE, ACTOR_SIZE);
         return actor;
     }

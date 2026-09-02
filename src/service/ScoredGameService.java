@@ -4,6 +4,7 @@ import model.Result;
 import model.Store;
 import model.enums.MenuName;
 import model.inGame.PlantSelection;
+import model.scored.ScorePattern;
 import model.scored.ScoredGameBoardSnapshot;
 import model.scored.ScoredGameSession;
 import model.sim.MiniGameSimulation;
@@ -14,16 +15,14 @@ import util.SeededRandomSource;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.IdentityHashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 /** Owns the current scored-game attempt and persists only the user's best result. */
 public final class ScoredGameService {
     private final UserService users;
     private final Clock clock;
     private final Map<ScoredGameSession, Integer> lastAwardedScore = new IdentityHashMap<>();
+    private final Map<ScoredGameSession, Map<ScorePattern, Integer>> lastAwardedPoints = new IdentityHashMap<>();
 
 
     public ScoredGameService(UserService users, Clock clock) {
@@ -184,7 +183,7 @@ public final class ScoredGameService {
         if (!session.isTerminal() || !session.markSettled()) {
             return false;
         }
-        lastAwardedScore.remove(session); // cleanup, session object is done
+        lastAwardedPoints.remove(session);
         return recordHighestScore(user, session.getScore().total());
     }
 
@@ -238,12 +237,16 @@ public final class ScoredGameService {
     }
 
     private void checkAndAppendPointsAward(ScoredGameSession session, Result<?> result) {
-        int current = session.getScore().total();
-        int previous = lastAwardedScore.getOrDefault(session, 0);
-        if (current > previous) {
-            lastAwardedScore.put(session, current);
-            result.appendToMessage(
-                    ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + (current - previous));
+        Map<ScorePattern, Integer> previous =
+                lastAwardedPoints.computeIfAbsent(session, s -> new EnumMap<>(ScorePattern.class));
+        for (ScorePattern pattern : ScorePattern.values()) {
+            int current = session.getScore().getPoints(pattern);
+            int before = previous.getOrDefault(pattern, 0);
+            if (current > before) {
+                previous.put(pattern, current);
+                result.appendToMessage(
+                        ScoredGameAward.MIOWPOINTS_AWARDED_MARKER + pattern.name() + ":" + (current - before));
+            }
         }
     }
     // add alongside boardSimulation(...)

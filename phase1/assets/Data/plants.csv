@@ -38,7 +38,7 @@
 37,Tangle Kelp,Explosive,"Trap, Water",25,300,Insta-kill,Drags the first aquatic zombie underwater and destroys it (beach-only).,Drags several random zombies in the water underwater.,Cooldown -5s,Targets +1,Cost -25,-,15
 38,Iceberg Lettuce,Explosive,"Trap, Ice",0,300,0,Freezes the first zombie that steps on it.,Freezes every zombie currently on screen.,Cooldown -2s,Freeze Time +2s,Cost -0,-,20
 39,Bonk Choy,Melee,-,150,300,15,Delivers physical punches to the tiles in front and behind.,Unleashes a rapid flurry of punches in a 3x3 radius.,Dmg +5,Atk Speed +10%,HP +200,0.25,5
-40,Phat Beet,Melee,AoE,150,300,15,Delivers a sonic strike to a 3x3 area around it.,Delivers an extremely powerful sonic strike to all nearby zombies.,Dmg +10,Atk Speed +10%,HP +200,2,5
+40,Phat Beet,Melee,AoE,150,300,600,Delivers a sonic strike to a 3x3 area around it.,Delivers an extremely powerful sonic strike to all nearby zombies.,Dmg +10,Atk Speed +10%,HP +200,2,5
 41,Chomper,Melee,-,150,300,Insta-kill,"Instantly swallows and destroys a zombie in place, then pauses to digest for 40 seconds.",Simultaneously swallows 3 zombies from a distance.,Digest -2s,HP +200,Digest -3s,40,5
 42,Wasabi Whip,Melee,Fire,150,300,40,Whips the tiles in front and behind (warms the surrounding area).,Spins its whip across a 3x3 area.,Dmg +10,Range +1 Tile,HP +200,2,5
 43,Kiwibeast,Melee,"AoE, wramp-up",175,300,15/30/45,"Emits an area sonic wave; grows larger and deals more damage over time. To Stg2: 24s | To Stg3: 72s",Leaps and slams the ground for area damage.,HP +200,Dmg +15,Max Size +1,2,5

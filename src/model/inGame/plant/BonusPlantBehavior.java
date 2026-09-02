@@ -372,12 +372,12 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
         }
     }
 
+    // BonusPlantBehavior
     private void strikeRandom(Plant plant, GameEngine engine, int count) {
+        int attackId = engine.newAttackId();
         for (Zombie zombie : engine.getRandomZombies(count)) {
-            // Electric Blueberry's Plant Food is specified as complete
-            // destruction of three random zombies, not one ordinary lightning
-            // damage roll.
             zombie.receiveDamage(Integer.MAX_VALUE, DamageType.TRUE, engine);
+            zombie.markKillerAttackId(attackId);
         }
     }
 

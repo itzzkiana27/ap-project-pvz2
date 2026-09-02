@@ -147,7 +147,7 @@ public final class ScoredGameMenuScreen implements Screen {
                 .padLeft(-50f)
                 .row();
 
-        String fullStatus = ScoredGameAward.stripAwardMarker(
+        String fullStatus = ScoredGameAward.stripAwardMarkers(
                 scoredGameController.status().getMessage());
 
         Label summaryLabel = new Label(summarize(fullStatus), skin);
@@ -260,10 +260,12 @@ public final class ScoredGameMenuScreen implements Screen {
         dialog.getContentTable().add(panel);
     }
 
-    private void checkForMiowPointAward(Result<String> result) {
-        Integer amount = ScoredGameAward.parseAwardedAmount(result.getMessage());
-        if (amount != null && miowLayer != null) {
-            miowLayer.award(amount);
+    private void checkForMiowPointAward(String message) {
+        if (miowLayer == null) {
+            return;
+        }
+        for (ScoredGameAward.Award award : ScoredGameAward.parseAwards(message)) {
+            miowLayer.award(award.pattern(), award.amount());
         }
     }
 
