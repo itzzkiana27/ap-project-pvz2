@@ -6,6 +6,8 @@ import model.inGame.plant.PlantDefinition;
 import model.inGame.plant.PlantRepository;
 import model.sim.TickContext;
 
+import java.util.Set;
+
 /**
  * Production {@link PlantSpecSource} that adapts a {@link PlantDefinition} from
  * the plant repository into a {@link PlantSpec}.
@@ -20,6 +22,19 @@ import model.sim.TickContext;
 public class DefaultPlantSpecSource implements PlantSpecSource {
 
     private final PlantRepository plantRepository;
+    private static final Set<PlantType> ZERO_HP_NEEDS_FLOOR = Set.of(
+            PlantType.GOLD_BLOOM,
+            PlantType.CHERRY_BOMB,
+            PlantType.JALAPENO,
+            PlantType.DOOM_SHROOM,
+            PlantType.GRAPESHOT,
+            PlantType.GRAVE_BUSTER,
+            PlantType.ICE_SHROOM,      // also Base HP 0 — not yet reported broken,
+            PlantType.HOT_POTATO,      // but same root cause; worth fixing now
+            PlantType.ENLIGHTEN_MINT, PlantType.APPEASE_MINT, PlantType.ARMA_MINT,
+            PlantType.BOMBARD_MINT, PlantType.ENFORCE_MINT, PlantType.REINFORCE_MINT,
+            PlantType.ENCHANT_MINT
+    );
 
     public DefaultPlantSpecSource(PlantRepository plantRepository) {
         this.plantRepository = plantRepository;
@@ -53,7 +68,7 @@ public class DefaultPlantSpecSource implements PlantSpecSource {
         // without a nominal floor, an instant producer is dead on construction
         // and never gets a render actor, even though it still grants sun.
         int hp = definition.getHp();
-        if (instant && hp <= 0) {
+        if (hp <= 0 && ZERO_HP_NEEDS_FLOOR.contains(type)) {
             hp = 1;
         }
 

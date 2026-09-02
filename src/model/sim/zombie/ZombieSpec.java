@@ -65,6 +65,9 @@ public final class ZombieSpec {
     }
 
     public static ZombieSpec fromDefinition(ZombieDefinition definition) {
+        if (definition == null) {
+            return builder("Zombie").build();
+        }
         return builder(definition.getName())
                 .definition(definition)
                 .waveCost(definition.getWaveCost())
