@@ -519,6 +519,7 @@ public final class ScoredGameBoardScreen implements Screen {
                                     plantIdleClip(type),
                                     PLANT_PAM_SCALE, 0f, 0f);
                             dragGhost.setFallbackTexture(loadPlantIcon(type));
+                            setFallbackIdleAnimation(dragGhost, type);
                             dragGhost.setVisible(true);
                             pickupLayer.addActor(dragGhost);
                         }
@@ -822,6 +823,7 @@ public final class ScoredGameBoardScreen implements Screen {
         PamEnvironmentActor idle = new PamEnvironmentActor(
                 pamPlayer, pamPath, initialClip, PLANT_PAM_SCALE, 0f, 0f);
         idle.setFallbackTexture(loadPlantIcon(type));
+        setFallbackIdleAnimation(idle, type);
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
@@ -847,6 +849,13 @@ public final class ScoredGameBoardScreen implements Screen {
         String key = plantKey(role, row, column);
         placedPlantActors.put(key, idle);
         placedPlantTypes.put(key, type);
+    }
+
+    private void setFallbackIdleAnimation(PamEnvironmentActor actor, PlantType type) {
+        String path = PlantAnimationCatalog.fallbackIdleAssetPath(type);
+        if (path != null) actor.setFallbackAnimation(loadTexture(path), 4);
+        path = PlantAnimationCatalog.fallbackActionAssetPath(type);
+        if (path != null) actor.setFallbackActionAnimation(loadTexture(path), 4);
     }
 
     private void removePlantedActor(String role, int row, int column) {

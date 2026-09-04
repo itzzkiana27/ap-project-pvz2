@@ -250,9 +250,14 @@ public final class PlantDetailScreen implements Screen {
 
         String pamPath = PlantAnimationCatalog.resolveExistingPamPath(type, pamRoot);
         if (pamPath == null) {
-            Image image = new Image(fallback);
-            image.setScaling(Scaling.fit);
-            return image;
+            PamEnvironmentActor actor = new PamEnvironmentActor(
+                    null, null, "idle", 1f, 0f, 0f);
+            actor.setFallbackTexture(fallback);
+            String fallbackIdle = PlantAnimationCatalog.fallbackIdleAssetPath(type);
+            if (fallbackIdle != null) actor.setFallbackAnimation(loadTexture(fallbackIdle), 4);
+            String fallbackAction = PlantAnimationCatalog.fallbackActionAssetPath(type);
+            if (fallbackAction != null) actor.setFallbackActionAnimation(loadTexture(fallbackAction), 4);
+            return actor;
         }
 
         String idleClip = PlantAnimationCatalog.clipName(type, screen.gameplay.PlantAnimationState.IDLE);

@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import pvz.libpvz.pam.PamPlayer;
 
@@ -14,6 +15,8 @@ public final class PamEnvironmentActor extends Actor {
     private static final float DAMAGE_REACTION_SECONDS = 0.18f;
     private static final float DAMAGE_REACTION_COOLDOWN_SECONDS = 0.30f;
     private static final float PLANT_FOOD_PULSE_SECONDS = 0.55f;
+    private static final float FALLBACK_FRAME_SECONDS = 0.22f;
+    private static final float FALLBACK_ACTION_FRAME_SECONDS = 0.12f;
     private final PamPlayer player;
     private final String pamPath;
     private String clip;
@@ -38,6 +41,8 @@ public final class PamEnvironmentActor extends Actor {
     private boolean plantFoodSequenceInitialized;
     private boolean mirroredX;
     private Texture fallbackTexture;
+    private TextureRegion[] fallbackFrames;
+    private TextureRegion[] fallbackActionFrames;
 
     public PamEnvironmentActor(
             PamPlayer player,
@@ -71,6 +76,29 @@ public final class PamEnvironmentActor extends Actor {
      */
     public void setFallbackTexture(Texture fallbackTexture) {
         this.fallbackTexture = fallbackTexture;
+    }
+
+    /** Adds a compact horizontal sprite sheet to otherwise static fallback art. */
+    public void setFallbackAnimation(Texture spriteSheet, int frameCount) {
+        fallbackFrames = splitFrames(spriteSheet, frameCount);
+    }
+
+    /** Adds shooting or activation frames selected by the actor's active clip. */
+    public void setFallbackActionAnimation(Texture spriteSheet, int frameCount) {
+        fallbackActionFrames = splitFrames(spriteSheet, frameCount);
+    }
+
+    private TextureRegion[] splitFrames(Texture spriteSheet, int frameCount) {
+        if (spriteSheet == null || frameCount < 2 || spriteSheet.getWidth() < frameCount) {
+            return null;
+        }
+        int frameWidth = spriteSheet.getWidth() / frameCount;
+        TextureRegion[] frames = new TextureRegion[frameCount];
+        for (int frame = 0; frame < frameCount; frame++) {
+            frames[frame] = new TextureRegion(
+                    spriteSheet, frame * frameWidth, 0, frameWidth, spriteSheet.getHeight());
+        }
+        return frames;
     }
 
     /**
@@ -293,9 +321,19 @@ public final class PamEnvironmentActor extends Actor {
     }
 
     private void drawFallback(Batch batch, float parentAlpha) {
-        if (fallbackTexture == null || getWidth() <= 0f || getHeight() <= 0f) {
+        boolean actionClip = clip != null && (clip.startsWith("attack")
+                || clip.equals("intro") || clip.equals("loop") || clip.equals("outro"));
+        TextureRegion[] activeFrames = actionClip && fallbackActionFrames != null
+                ? fallbackActionFrames : fallbackFrames;
+        if ((fallbackTexture == null && activeFrames == null)
+                || getWidth() <= 0f || getHeight() <= 0f) {
             return;
         }
+
+        float frameSeconds = activeFrames == fallbackActionFrames
+                ? FALLBACK_ACTION_FRAME_SECONDS : FALLBACK_FRAME_SECONDS;
+        TextureRegion fallbackFrame = activeFrames == null ? null
+                : activeFrames[(int) (stateTime / frameSeconds) % activeFrames.length];
 
         float centerX = getX() + getWidth() * 0.5f + xOffset;
         float centerY = getY() + getHeight() * 0.5f + yOffset;
@@ -318,8 +356,10 @@ public final class PamEnvironmentActor extends Actor {
             heightScale *= 1f + pulse * 0.030f;
         }
 
-        float textureWidth = Math.max(1f, fallbackTexture.getWidth());
-        float textureHeight = Math.max(1f, fallbackTexture.getHeight());
+        float textureWidth = Math.max(1f, fallbackFrame == null
+                ? fallbackTexture.getWidth() : fallbackFrame.getRegionWidth());
+        float textureHeight = Math.max(1f, fallbackFrame == null
+                ? fallbackTexture.getHeight() : fallbackFrame.getRegionHeight());
         float fit = Math.min(getWidth() / textureWidth, getHeight() / textureHeight) * 0.78f;
         float drawWidth = textureWidth * fit * widthScale;
         float drawHeight = textureHeight * fit * heightScale;
@@ -331,11 +371,13 @@ public final class PamEnvironmentActor extends Actor {
         Color actorColor = getColor();
         batch.setColor(actorColor.r, actorColor.g, actorColor.b, actorColor.a * parentAlpha);
         try {
-            batch.draw(fallbackTexture,
-                    centerX - drawWidth * 0.5f,
-                    centerY - drawHeight * 0.5f,
-                    drawWidth,
-                    drawHeight);
+            float drawX = centerX - drawWidth * 0.5f;
+            float drawY = centerY - drawHeight * 0.5f;
+            if (fallbackFrame == null) {
+                batch.draw(fallbackTexture, drawX, drawY, drawWidth, drawHeight);
+            } else {
+                batch.draw(fallbackFrame, drawX, drawY, drawWidth, drawHeight);
+            }
         } finally {
             batch.setColor(original);
         }

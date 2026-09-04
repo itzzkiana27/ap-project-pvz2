@@ -2411,6 +2411,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             dragGhost = new PamEnvironmentActor(
                     pamPlayer, plantIdlePam(type), plantIdleClip(type), PLANT_PAM_SCALE, 0f, 0f);
             dragGhost.setFallbackTexture(loadPlantIcon(type));
+            setFallbackIdleAnimation(dragGhost, type);
 
             dragGhost.setVisible(true);
             pickupLayer.addActor(dragGhost);
@@ -2609,6 +2610,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         PamEnvironmentActor idle = new PamEnvironmentActor(
                 pamPlayer, plantIdlePam(type), initialClip, PLANT_PAM_SCALE, 0f, 0f);
         idle.setFallbackTexture(loadPlantIcon(type));
+        setFallbackIdleAnimation(idle, type);
         idle.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
         if (!MINE_TYPES.contains(type) && !MINT_TYPES.contains(type)) {
             idle.resumeIdleCycle();
@@ -2619,6 +2621,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         String key = row + "," + column;
         placedPlantActors.put(key, idle);
         placedPlantTypes.put(key, type);
+    }
+
+    private void setFallbackIdleAnimation(PamEnvironmentActor actor, PlantType type) {
+        String path = PlantAnimationCatalog.fallbackIdleAssetPath(type);
+        if (path != null) actor.setFallbackAnimation(loadTexture(path), 4);
+        path = PlantAnimationCatalog.fallbackActionAssetPath(type);
+        if (path != null) actor.setFallbackActionAnimation(loadTexture(path), 4);
     }
 
     private void spawnSupportPlantIdleActor(PlantType type, int row, int column) {

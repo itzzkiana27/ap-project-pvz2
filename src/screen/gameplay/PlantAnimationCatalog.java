@@ -232,10 +232,27 @@ public final class PlantAnimationCatalog {
         return "growth_stage" + safeStage;
     }
 
+    /** Horizontal four-frame fallback animation for bonus plants without a PAM. */
+    public static String fallbackIdleAssetPath(PlantType type) {
+        return switch (type) {
+            case CAT_TAIL -> "ui/collection/plants/cat_tail_idle.png";
+            case CATTAIL_MINT -> "ui/collection/plants/cattail_mint_idle.png";
+            default -> null;
+        };
+    }
+
+    public static String fallbackActionAssetPath(PlantType type) {
+        return switch (type) {
+            case CAT_TAIL -> "ui/collection/plants/cat_tail_attack.png";
+            case CATTAIL_MINT -> "ui/collection/plants/cattail_mint_activate.png";
+            default -> null;
+        };
+    }
+
     public static String resolveExistingPamPath(PlantType type, FileHandle assetRoot) {
         // These two are project-specific bonus plants.  The supplied PvZ2 PAM
         // pack has no CATTAIL/CATTAILMINT animation at all, so callers should
-        // deliberately use their collection artwork as a static fallback
+        // deliberately use their project-owned fallback animation
         // instead of hammering libPVZ with a path that can never exist.
         if (type == PlantType.CAT_TAIL || type == PlantType.CATTAIL_MINT) {
             return null;

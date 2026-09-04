@@ -1811,6 +1811,10 @@ public final class NetworkIZombieScreen implements Screen,
                         NETWORK_PLANT_PAM_SCALE, 0f, 0f);
                 String fallbackPath = PlantIconCatalog.assetPath(type);
                 actor.setFallbackTexture(fallbackPath == null ? null : loadTexture(fallbackPath));
+                String fallbackIdle = PlantAnimationCatalog.fallbackIdleAssetPath(type);
+                if (fallbackIdle != null) actor.setFallbackAnimation(loadTexture(fallbackIdle), 4);
+                String fallbackAction = PlantAnimationCatalog.fallbackActionAssetPath(type);
+                if (fallbackAction != null) actor.setFallbackActionAnimation(loadTexture(fallbackAction), 4);
                 actor.setIdleClips(PlantAnimationCatalog.idleClipSequence(type));
                 if (rest.equals(PlantAnimationCatalog.clipName(
                         type, PlantAnimationState.IDLE))) {
