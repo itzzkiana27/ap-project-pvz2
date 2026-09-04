@@ -418,7 +418,7 @@ public final class NetworkIZombieMatch {
                     ZombieUnit giantTarget = nearestZombieToRight(plant);
                     if (giantTarget != null) {
                         spawnDirectProjectile(plant, giantTarget,
-                                plant.pfGiantDamage, true, 2.0, tick);
+                                plant.pfGiantDamage, true, 1.0, tick);
                     }
                 }
                 finishPlantFoodBurst(plant);

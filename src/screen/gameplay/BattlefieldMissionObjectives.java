@@ -21,7 +21,7 @@ public final class BattlefieldMissionObjectives {
             String name = previewWorld == null ? "BATTLEFIELD PREVIEW"
                     : previewWorld.getDisplayName() + " - PREVIEW";
             return new MissionInfo(name, List.of(
-                    "Don't let the zombies reach the house."
+                    "Defeat the zombies and protect your lawn!"
             ));
         }
 
@@ -30,18 +30,18 @@ public final class BattlefieldMissionObjectives {
         List<String> objectives = new ArrayList<>();
 
         if (config == null || config.getSpecialType() == null) {
-            objectives.add("Don't let the zombies reach the house.");
+            objectives.add("Defeat the zombies and protect your lawn!");
             return new MissionInfo(name, List.copyOf(objectives));
         }
 
         SpecialLevelType type = config.getSpecialType();
         switch (type) {
             case SAVE_OUR_SEEDS -> {
-                objectives.add("Protect every marked plant.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("Protect the endangered plants!");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case DEAD_LINE ->
-                    objectives.add("Do not let any zombie cross the red line.");
+                    objectives.add("Don't let the zombies cross the red line!");
             case TIMED_WAR -> {
                 int seconds = Math.max(1,
                         (config.getTimedWarTicks() + TickContext.TICKS_PER_SECOND - 1)
@@ -49,27 +49,27 @@ public final class BattlefieldMissionObjectives {
                 int target = Math.max(1, config.getTimedWarTarget());
                 TimedWarObjective objective = config.getTimedWarObjective();
                 if (objective == TimedWarObjective.SUN_PRODUCED) {
-                    objectives.add("Produce at least " + target + " sun in "
-                            + seconds + " seconds.");
+                    objectives.add("Produce " + target + " sun before time runs out! ("
+                            + seconds + " seconds)");
                 } else {
-                    objectives.add("Defeat at least " + target + " zombies in "
-                            + seconds + " seconds.");
+                    objectives.add("Defeat " + target + " zombies before time runs out! ("
+                            + seconds + " seconds)");
                 }
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case LOVE_YOUR_PLANTS -> {
-                objectives.add("Do not reach "
-                        + Math.max(1, config.getMaximumPlantLosses()) + " lost plants.");
-                objectives.add("The HUD shows how many plant-loss slots remain.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("Don't lose more than "
+                        + Math.max(1, config.getMaximumPlantLosses()) + " plants!");
+                objectives.add("Keep an eye on the plant-loss meter.");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case PLANT_WHAT_YOU_GET -> {
-                objectives.add("Set up your defense, then press START WAVE.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("Plan your defense, then start the battle!");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case CONVEYOR_BELT -> {
-                objectives.add("Plant using seed packets from the conveyor.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("Use the conveyor-belt plants to defeat the zombies!");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case LOCKED_PLANTS -> {
                 var rules = session.getLevel().getSelectionRules();
@@ -83,13 +83,13 @@ public final class BattlefieldMissionObjectives {
                         .map(namePart -> namePart.replace('_', ' '))
                         .reduce((a, b) -> a + ", " + b)
                         .orElse("restricted");
-                objectives.add("Required plant: " + required + ".");
-                objectives.add(locked + " plants are locked for this level.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("You must use: " + required + ".");
+                objectives.add("Unavailable plant families: " + locked + ".");
+                objectives.add("Don't let the zombies reach your house!");
             }
             case NIGHT_OPS -> {
-                objectives.add("Sky sun is disabled; produce sun with plants.");
-                objectives.add("Don't let the zombies reach the house.");
+                objectives.add("No sun falls from the sky - bring sun-producing plants!");
+                objectives.add("Don't let the zombies reach your house!");
             }
         }
 

@@ -473,7 +473,7 @@ public final class AdventureMenuScreen implements Screen {
         summary.add(name).row();
 
         Label progress = new Label(
-                completed + " / " + CORE_LEVEL_COUNT + " CORE LEVELS COMPLETE",
+                completed + " / " + CORE_LEVEL_COUNT + " LEVELS COMPLETED",
                 skin
         );
         summary.add(progress).padTop(2f).row();
@@ -521,13 +521,13 @@ public final class AdventureMenuScreen implements Screen {
         int completed = completedCoreLevels(user, selectedWorld);
 
         Label progress = new Label(
-                completed + " / " + CORE_LEVEL_COUNT + " CORE LEVELS COMPLETE",
+                completed + " / " + CORE_LEVEL_COUNT + " LEVELS COMPLETED",
                 skin
         );
         progress.setAlignment(Align.center);
         content.add(progress).padTop(4f).padBottom(2f).row();
 
-        Label hint = new Label("Choose an unlocked stage", skin);
+        Label hint = new Label("Choose a level", skin);
         hint.setColor(0.90f, 0.95f, 1f, 0.92f);
         hint.setAlignment(Align.center);
         content.add(hint).padBottom(5f).row();

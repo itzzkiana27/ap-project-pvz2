@@ -179,7 +179,7 @@ public final class BattlefieldAnnouncementLayer {
         if (wave <= 1) {
             queueEventBanner("wave-start", "THE ZOMBIES ARE COMING!");
         } else {
-            queueEventBanner("wave-" + wave, "A NEW WAVE IS APPROACHING!");
+            queueEventBanner("wave-" + wave, "A HUGE WAVE OF ZOMBIES IS APPROACHING!");
         }
     }
 
@@ -486,17 +486,17 @@ public final class BattlefieldAnnouncementLayer {
         }
         return switch (world) {
             case ANCIENT_EGYPT -> List.of(
-                    dialogue("CRAZY DAVE", "Penny, did you pack sunscreen for ancient Egypt?"),
-                    dialogue("PENNY", "No. I calculated something more useful: keep the zombies away from the house."));
+                    dialogue("CRAZY DAVE", "Behold, Penny! Ancient Egypt - the perfect place to search for my taco!"),
+                    dialogue("PENNY", "And an unfortunate place to find mummified zombies, User Dave."));
             case FROSTBITE_CAVES -> List.of(
-                    dialogue("CRAZY DAVE", "My taco is frozen solid!"),
-                    dialogue("PENNY", "Watch the icy lanes. Frozen ground can change how this battle plays."));
+                    dialogue("CRAZY DAVE", "Brrr! My taco has become a tac-icicle!"),
+                    dialogue("PENNY", "Watch the frozen lanes, User Dave. The ice will change this battle."));
             case BIG_WAVE_BEACH -> List.of(
-                    dialogue("CRAZY DAVE", "Surf's up! Also... zombies are up."),
-                    dialogue("PENNY", "Watch the tide. Flooded tiles can change when a new wave arrives."));
+                    dialogue("CRAZY DAVE", "Sun, surf, and sandwiches! What could possibly go wrong?"),
+                    dialogue("PENNY", "The tide is rising, User Dave. Unfortunately, so are the zombies."));
             case DARK_AGES -> List.of(
-                    dialogue("CRAZY DAVE", "Graves, darkness, and medieval zombies. Cozy!"),
-                    dialogue("PENNY", "Necromancy can raise zombies from the marked graves. Stay alert."));
+                    dialogue("CRAZY DAVE", "Behold the Dark Ages, where the darkness is extra dark!"),
+                    dialogue("PENNY", "Necromancy detected. Expect zombies to emerge from the graves."));
         };
     }
 

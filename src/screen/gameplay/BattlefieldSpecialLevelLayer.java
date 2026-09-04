@@ -503,7 +503,7 @@ public final class BattlefieldSpecialLevelLayer {
             boardLayer.addActor(arrow);
         }
 
-        Label zoneLabel = new Label("NO ZOMBIES", skin, "medium_outline");
+        Label zoneLabel = new Label("KEEP OUT!", skin, "medium_outline");
         zoneLabel.setColor(1f, 0.45f, 0.22f, 0.84f);
         zoneLabel.setAlignment(Align.center);
         zoneLabel.setBounds(board.x + 4f, board.y + board.height - 30f,
@@ -539,9 +539,9 @@ public final class BattlefieldSpecialLevelLayer {
         int column = previewMode || config == null ? 2 : config.getDeadLineColumn();
         DeadLineThreat threat = previewMode ? DeadLineThreat.WARNING : deadLineThreat(engine, column);
         return switch (threat) {
-            case SAFE -> "KEEP ZOMBIES RIGHT OF THE RED LINE  •  SAFE";
-            case WARNING -> "WARNING  •  ZOMBIES APPROACHING THE LINE";
-            case DANGER -> "DANGER!  •  ZOMBIE AT THE RED LINE";
+            case SAFE -> "DON'T LET ZOMBIES CROSS THE RED LINE!";
+            case WARNING -> "ZOMBIES ARE NEARING THE RED LINE!";
+            case DANGER -> "STOP THEM AT THE RED LINE!";
         };
     }
 
@@ -646,25 +646,25 @@ public final class BattlefieldSpecialLevelLayer {
         title.setBounds(x + 12f, y + height - 38f, width - 24f, 30f);
         objectiveLayer.addActor(title);
 
-        Label phase = new Label(started ? "BATTLE ACTIVE" : "SETUP PHASE", skin, "medium_outline");
+        Label phase = new Label(started ? "ZOMBIES INCOMING!" : "PLAN YOUR DEFENSE!", skin, "medium_outline");
         phase.setColor(accent);
         phase.setBounds(x + 12f, y + height - 68f, width - 24f, 24f);
         objectiveLayer.addActor(phase);
 
         if (started) {
-            Label normal = new Label("NORMAL SUN COSTS & COOLDOWNS", skin);
+            Label normal = new Label("DEFEND YOUR LAWN!", skin);
             normal.setColor(0.82f, 0.88f, 0.84f, 1f);
             normal.setBounds(x + 12f, y + 12f, width - 24f, 24f);
             objectiveLayer.addActor(normal);
             return;
         }
 
-        Label free = new Label("FREE PLANTING  •  NO COOLDOWN", skin);
+        Label free = new Label("NO SUN COST - INSTANT RECHARGE!", skin);
         free.setColor(0.92f, 0.88f, 1f, 1f);
         free.setBounds(x + 12f, y + 60f, width - 24f, 24f);
         objectiveLayer.addActor(free);
 
-        Label hint = new Label("ARRANGE YOUR DEFENSE, THEN START", skin);
+        Label hint = new Label("GET READY, THEN LET'S ROCK!", skin);
         hint.setColor(0.78f, 0.80f, 0.86f, 1f);
         hint.setBounds(x + 12f, y + 40f, width - 24f, 22f);
         objectiveLayer.addActor(hint);
@@ -725,12 +725,12 @@ public final class BattlefieldSpecialLevelLayer {
         }
         objectiveLayer.addActor(topRule);
 
-        Label title = new Label("DON'T LOSE PLANTS", skin, "medium_outline");
+        Label title = new Label("PROTECT YOUR PLANTS!", skin, "medium_outline");
         title.setColor(danger ? accent : new Color(1f, 0.90f, 0.48f, 1f));
         title.setBounds(x + 12f, y + 88f, width - 24f, 28f);
         objectiveLayer.addActor(title);
 
-        Label caption = new Label("PLANT LOSSES LEFT", skin);
+        Label caption = new Label("LOSSES REMAINING", skin);
         caption.setColor(0.80f, 0.86f, 0.80f, 1f);
         caption.setBounds(x + 12f, y + 64f, 150f, 20f);
         objectiveLayer.addActor(caption);
@@ -758,10 +758,10 @@ public final class BattlefieldSpecialLevelLayer {
         }
 
         String state = remaining <= 0
-                ? "LIMIT REACHED"
-                : danger ? "LAST CHANCE"
-                : warning ? "BE CAREFUL"
-                : "PLANTS ARE SAFE";
+                ? "NO MORE LOSSES!"
+                : danger ? "ONE MORE PLANT!"
+                : warning ? "WATCH YOUR PLANTS!"
+                : "KEEP THEM SAFE!";
         Label status = new Label(state, skin);
         status.setAlignment(Align.right);
         status.setColor(accent);
@@ -937,9 +937,9 @@ public final class BattlefieldSpecialLevelLayer {
 
         int remaining = Math.max(0, target - progress);
         Label status = new Label(completed
-                ? "TARGET COMPLETE"
+                ? "GOAL COMPLETE!"
                 : remaining + (objective == TimedWarObjective.SUN_PRODUCED
-                        ? " SUN TO GO" : " TO GO"), skin);
+                        ? " MORE SUN!" : " MORE ZOMBIES!"), skin);
         status.setAlignment(Align.right);
         status.setColor(completed
                 ? new Color(0.52f, 1f, 0.56f, 1f)
@@ -977,7 +977,7 @@ public final class BattlefieldSpecialLevelLayer {
     }
 
     private void addStartWaveButton(float x, float y, float width, float height) {
-        TextButton start = new TextButton("START WAVE", skin, "purple");
+        TextButton start = new TextButton("LET'S ROCK!", skin, "purple");
         start.setBounds(x, y, width, height);
         start.addListener(new ChangeListener() {
             @Override
@@ -986,7 +986,7 @@ public final class BattlefieldSpecialLevelLayer {
                     previewWavesStarted = true;
                     renderedSignature = "";
                     if (messageSink != null) {
-                        messageSink.accept("ZOMBIE WAVES STARTED");
+                        messageSink.accept("THE ZOMBIES ARE COMING!");
                     }
                     return;
                 }
@@ -995,7 +995,8 @@ public final class BattlefieldSpecialLevelLayer {
                 }
                 Result<String> result = currentGameplayController.startZombieWaves();
                 if (messageSink != null) {
-                    messageSink.accept(result.getMessage());
+                    messageSink.accept(result.getStatus()
+                            ? "THE ZOMBIES ARE COMING!" : result.getMessage().toUpperCase());
                 }
                 renderedSignature = "";
             }
@@ -1060,13 +1061,13 @@ public final class BattlefieldSpecialLevelLayer {
                 int maximum = previewMode || config == null ? 3 : config.getMaximumPlantLosses();
                 int losses = previewMode || engine == null ? 1 : engine.getPlantLossCount();
                 int remaining = Math.max(0, maximum - losses);
-                yield "LOSSES LEFT  " + remaining + " / " + maximum;
+                yield "PLANT LOSSES REMAINING  " + remaining + " / " + maximum;
             }
             case PLANT_WHAT_YOU_GET -> {
                 boolean started = previewMode ? previewWavesStarted
                         : engine != null && engine.areWavesStarted();
-                yield started ? "ZOMBIE WAVES ARE ACTIVE"
-                        : "SET UP FREELY, THEN PRESS START WAVE";
+                yield started ? "THE ZOMBIES ARE COMING!"
+                        : "PLANT YOUR DEFENSE, THEN LET'S ROCK!";
             }
             case CONVEYOR_BELT -> {
                 int packets = 0;
@@ -1077,16 +1078,16 @@ public final class BattlefieldSpecialLevelLayer {
                 } else if (previewMode) {
                     packets = 3;
                 }
-                yield "PLANT FROM THE CONVEYOR  •  READY " + packets;
+                yield packets + " PLANTS READY - KEEP PLANTING!";
             }
             case LOCKED_PLANTS -> lockedPlantsDetail(session, previewMode);
-            case NIGHT_OPS -> "NO SKY SUN  •  PRODUCE SUN WITH PLANTS";
+            case NIGHT_OPS -> "NO FALLING SUN - GROW YOUR OWN!";
         };
     }
 
     private String lockedPlantsDetail(GameSession session, boolean previewMode) {
         if (previewMode || session == null || session.getLevel() == null) {
-            return "REQUIRED PLANT SELECTED  •  EXPLOSIVE PLANTS LOCKED";
+            return "USE THE REQUIRED PLANT - NO EXPLOSIVES";
         }
         var rules = session.getLevel().getSelectionRules();
         String required = rules.getForcedPlants().stream()
@@ -1099,14 +1100,20 @@ public final class BattlefieldSpecialLevelLayer {
                 .map(name -> name.replace('_', ' '))
                 .reduce((a, b) -> a + ", " + b)
                 .orElse("NONE");
-        return "REQUIRED  " + required + "  •  LOCKED  " + locked;
+        if ("NONE".equals(required)) {
+            return "NO " + locked + " PLANTS";
+        }
+        if ("NONE".equals(locked)) {
+            return "YOU MUST USE " + required;
+        }
+        return "USE " + required + " - NO " + locked + " PLANTS";
     }
 
     private String protectedPlantsDetail(
             GameEngine engine, AdventureRuntimeState state, boolean previewMode
     ) {
         if (previewMode || engine == null || state == null) {
-            return "PROTECTED  3 / 3  •  KEEP THEM ALIVE";
+            return "ENDANGERED PLANTS  3 / 3 - KEEP THEM SAFE!";
         }
         int total = state.getProtectedTiles().size();
         int alive = 0;
@@ -1123,8 +1130,8 @@ public final class BattlefieldSpecialLevelLayer {
             damaged |= ratio < 0.999f;
             danger |= ratio <= 0.35f;
         }
-        String status = danger ? "DANGER" : damaged ? "UNDER ATTACK" : "ALL SAFE";
-        return "PROTECTED  " + alive + " / " + total + "  •  " + status;
+        String status = danger ? "IN DANGER!" : damaged ? "UNDER ATTACK!" : "ALL SAFE!";
+        return "ENDANGERED PLANTS  " + alive + " / " + total + " - " + status;
     }
 
     private String timedWarDetail(

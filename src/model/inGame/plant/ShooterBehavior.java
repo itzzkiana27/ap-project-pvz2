@@ -53,6 +53,8 @@ public class ShooterBehavior extends AbstractTimedBehavior {
     private static final String PF_STARTED_AT = "SHOOTER_PF_STARTED_AT";
     private static final String PF_FORWARD_EMITTED = "SHOOTER_PF_FORWARD_EMITTED";
     private static final String PF_BACKWARD_EMITTED = "SHOOTER_PF_BACKWARD_EMITTED";
+    private static final String REPEATER_SECOND_SHOT_AT = "REPEATER_SECOND_SHOT_AT";
+    private static final double REPEATER_SECOND_SHOT_DELAY_SECONDS = 0.20;
 
     private final Mode mode;
     private final ProjectileFactory projectileFactory = new ProjectileFactory();
@@ -77,6 +79,7 @@ public class ShooterBehavior extends AbstractTimedBehavior {
         if (tickPlantFoodBurst(plant, engine)) {
             return;
         }
+        firePendingRepeaterShot(plant, engine);
 
         if (!hasTarget(plant, engine) || !ready(plant, deltaSeconds, effectiveInterval(plant))) {
             return;
@@ -135,7 +138,8 @@ public class ShooterBehavior extends AbstractTimedBehavior {
             case FORWARD, CHARGED, SHORT_RANGE -> fireDirect(plant, engine, row, 1, damage, effect, range);
             case REPEATER -> {
                 fireDirect(plant, engine, row, 1, damage, effect, range);
-                fireDirect(plant, engine, row, 1, damage, effect, range);
+                plant.putState(REPEATER_SECOND_SHOT_AT,
+                        plant.getAgeSeconds() + REPEATER_SECOND_SHOT_DELAY_SECONDS);
             }
             case THREE_LANES -> {
                 for (int targetRow = row - 1; targetRow <= row + 1; targetRow++) {
@@ -157,6 +161,17 @@ public class ShooterBehavior extends AbstractTimedBehavior {
             }
             case BOWLING -> fireBowlingBulb(plant, engine, damage, effect, range);
         }
+    }
+
+    private void firePendingRepeaterShot(Plant plant, GameEngine engine) {
+        if (mode != Mode.REPEATER) return;
+        double due = plant.getState(
+                REPEATER_SECOND_SHOT_AT, Double.class, Double.POSITIVE_INFINITY);
+        if (plant.getAgeSeconds() + 1e-9 < due) return;
+        plant.putState(REPEATER_SECOND_SHOT_AT, null);
+        fireDirect(plant, engine, plant.getPosition().getRow(), 1,
+                boostedDamage(plant, engine), projectileEffect(plant), range(plant));
+        plant.markAttacked();
     }
 
     private void fireRotobagaPattern(
@@ -252,6 +267,7 @@ public class ShooterBehavior extends AbstractTimedBehavior {
         if (plan == null) {
             return;
         }
+        if (mode == Mode.REPEATER) plant.putState(REPEATER_SECOND_SHOT_AT, null);
 
         if (mode == Mode.SHORT_RANGE) {
             for (Plant other : engine.getGameMap().getPlants()) {
@@ -426,7 +442,6 @@ public class ShooterBehavior extends AbstractTimedBehavior {
         Projectile giant = projectileFactory.direct(
                 plant, plant.getPosition().getRow(), direction, damage,
                 projectileEffect(plant), 20.0);
-        giant.setVisualScale(2.15);
         giant.setPlantFoodVisual(true);
         engine.spawnProjectile(giant);
     }

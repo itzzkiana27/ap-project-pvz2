@@ -77,7 +77,7 @@ public final class BattlefieldMissionStartLayer {
         board.setBounds(x, y, w, h);
         root.addActor(board);
 
-        Label title = new Label("LEVEL OBJECTIVES", skin, "medium_outline");
+        Label title = new Label("LEVEL GOALS", skin, "medium_outline");
         title.setAlignment(Align.center);
         title.setBounds(x + 70f, y + h - 86f, w - 140f, 50f);
         root.addActor(title);
@@ -90,7 +90,7 @@ public final class BattlefieldMissionStartLayer {
         float objectiveBaseY = y + h - 205f;
         addObjectives(info.objectives(), x + 116f, objectiveBaseY, 455f);
 
-        TextButton continueButton = new TextButton("CONTINUE", continueStyle);
+        TextButton continueButton = new TextButton("LET'S ROCK!", continueStyle);
         continueButton.setBounds(x + 200f, y + 22f, 250f, 60f);
         continueButton.addListener(new ClickListener() {
             @Override
