@@ -283,10 +283,23 @@ public class GameplayController {
                 if (session.getLevel().getWorld() != null) {
                     attributes.put("chapter", session.getLevel().getWorld().getDisplayName());
                 }
+                if (session.getLevel().getAdventureConfig() != null) {
+                    attributes.put("dayLevel", String.valueOf(
+                            session.getLevel().getAdventureConfig().isSkySunEnabled()));
+                }
             }
             addUsedPlantAttributes(attributes, session.getUsedPlants());
+            attributes.put("plantsUsedCount", String.valueOf(session.getPlantsUsedCount()));
+            attributes.put("plantedRows", numberList(session.getPlantedRows()));
+            attributes.put("plantedColumns", numberList(session.getPlantedColumns()));
         }
         events.publish(DomainEventType.LEVEL_COMPLETED, user, attributes);
+    }
+
+    private String numberList(Set<Integer> values) {
+        StringJoiner result = new StringJoiner(",");
+        for (int value : values) result.add(String.valueOf(value));
+        return result.toString();
     }
     private boolean isBoardSymmetric(GameEngine world) {
         var map = world.getGameMap();

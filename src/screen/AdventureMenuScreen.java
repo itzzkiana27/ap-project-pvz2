@@ -713,11 +713,8 @@ public final class AdventureMenuScreen implements Screen {
     }
 
     private Actor buildWorldMapNodeArt(Level level, boolean unlocked, boolean completed) {
-        // Every PAM clip has different transparent/effect bounds: fitting the
-        // whole clip made available and boss nodes tiny, while scaling it up
-        // made the finished disk far too large. Keep one consistently sized
-        // authored marker as the visual base, then layer the original PAM at
-        // its natural fit for subtle animation.
+        // The static color marker is only a fallback when the authentic PAM
+        // asset pack is unavailable.
         boolean activeBoss = level.isBossDeferred() && unlocked && !completed;
         String markerAsset = activeBoss
                 ? "level_gray.png" : fallbackLevelNodeAsset(unlocked, completed);
@@ -744,10 +741,8 @@ public final class AdventureMenuScreen implements Screen {
 
         String clip = !unlocked ? "locked_idle" : (completed ? "finished" : "unlocked");
         Stack marker = new Stack();
-        marker.add(markerBase);
         PamWorldMapNodeActor animation =
                 new PamWorldMapNodeActor(pamPlayer, pamPath, clip);
-        animation.setColor(1f, 1f, 1f, 0.72f);
         marker.add(animation);
         return marker;
     }

@@ -115,7 +115,7 @@ public class BoardController {
             adventureState.consumeConveyorPacket(type);
         }
         if (session != null) {
-            session.recordPlantUsed(type);
+            session.recordPlantUsed(type, x + 1, y + 1);
         }
         publishPlantEvent(type, x, y);
 
@@ -148,7 +148,7 @@ public class BoardController {
         }
         existing.putState("PEA_POD_HEADS", heads + 1);
         if (session != null) {
-            session.recordPlantUsed(type);
+            session.recordPlantUsed(type, x + 1, y + 1);
         }
         publishPlantEvent(type, x, y);
         result.setStatus(true);
@@ -663,7 +663,7 @@ public class BoardController {
             adventureState.consumeConveyorPacket(PlantType.IMITATER);
         }
         if (session != null) {
-            session.recordPlantUsed(PlantType.IMITATER);
+            session.recordPlantUsed(PlantType.IMITATER, x + 1, y + 1);
         }
         publishPlantEvent(PlantType.IMITATER, x, y);
 

@@ -45,6 +45,7 @@ public class NormalZombieMovement implements ZombieMovementComponent {
                     + "; the lawn mower triggered.");
             for (Zombie inRow : new ArrayList<>(engine.getZombiesInLane(row))) {
                 if (!inRow.isDead()) {
+                    inRow.markLawnmowerKill();
                     inRow.takeDamage(Integer.MAX_VALUE, DamageType.TRUE);
                 }
             }

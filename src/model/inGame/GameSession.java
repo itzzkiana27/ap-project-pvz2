@@ -23,6 +23,9 @@ public class GameSession {
     private final int difficulty;
     private final Set<PlantType> pendingGreenhouseBoosts;
     private final Set<PlantType> usedPlants = new LinkedHashSet<>();
+    private final Set<Integer> plantedRows = new LinkedHashSet<>();
+    private final Set<Integer> plantedColumns = new LinkedHashSet<>();
+    private int plantsUsedCount;
 
     public GameSession(
             Level level,
@@ -62,12 +65,23 @@ public class GameSession {
     public void recordPlantUsed(PlantType type) {
         if (type != null) {
             usedPlants.add(type);
+            plantsUsedCount++;
         }
+    }
+
+    public void recordPlantUsed(PlantType type, int column, int row) {
+        recordPlantUsed(type);
+        plantedColumns.add(column);
+        plantedRows.add(row);
     }
 
     public Set<PlantType> getUsedPlants() {
         return Collections.unmodifiableSet(new LinkedHashSet<>(usedPlants));
     }
+
+    public int getPlantsUsedCount() { return plantsUsedCount; }
+    public Set<Integer> getPlantedRows() { return Collections.unmodifiableSet(plantedRows); }
+    public Set<Integer> getPlantedColumns() { return Collections.unmodifiableSet(plantedColumns); }
 
     /**
      * Records that a plant was used and reports whether a stored greenhouse boost

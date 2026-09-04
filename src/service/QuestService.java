@@ -80,24 +80,38 @@ public final class QuestService implements DomainEventListener {
         return result;
     }
 
-    /** Fixed rows can be active without inventing a variable-selection policy. */
-    private void ensureFixedRows(User user) {
+    /** Keeps one playable canonical instance visible for every quest row. */
+    private void ensureCanonicalRows(User user) {
         for (Quest quest : catalog.getQuests()) {
-            if (!quest.requiresBinding()) {
-                String key = storageKey(quest.getName(), null);
-                user.getQuestProgress().computeIfAbsent(key, ignored -> new QuestProgress(
-                        quest.getName(), null,
-                        quest.getRecurrence() == QuestRecurrence.DAILY
-                                ? users.today().toString() : null));
-            }
+            String binding = quest.requiresBinding() ? defaultBinding(quest) : null;
+            String key = storageKey(quest.getName(), binding);
+            user.getQuestProgress().computeIfAbsent(key, ignored -> new QuestProgress(
+                    quest.getName(), binding,
+                    quest.getRecurrence() == QuestRecurrence.DAILY
+                            ? users.today().toString() : null));
         }
+    }
+
+    private String defaultBinding(Quest quest) {
+        String spec = quest.getVariableSpec();
+        if (spec.matches("[0-9]+(?:-[0-9]+)+")) {
+            return spec.split("-")[0];
+        }
+        return switch (quest.getConditionType()) {
+            case ZOMBIES_KILLED_IN_CHAPTER -> "Ancient Egypt";
+            case ZOMBIES_KILLED_ONLY_BY_PLANT -> "PEASHOOTER";
+            case KILLS_ONLY_BY_PLANT_FAMILY, WIN_WITHOUT_PLANT_FAMILY -> "SHOOTER";
+            case WIN_WITH_EMPTY_COLUMN, WIN_WITH_EMPTY_ROW,
+                    WIN_WITH_EMPTY_ROW_AND_COLUMN -> "1";
+            default -> null;
+        };
     }
 
     public List<QuestInstance> getActiveQuests(User user, QuestCategory category) {
         if (user == null || category == null) {
             return List.of();
         }
-        ensureFixedRows(user);
+        ensureCanonicalRows(user);
         resetDailyRows(user);
         List<QuestInstance> active = new ArrayList<>();
         for (Map.Entry<String, QuestProgress> entry : user.getQuestProgress().entrySet()) {
@@ -155,7 +169,7 @@ public final class QuestService implements DomainEventListener {
             return;
         }
         User user = event.getUser();
-        ensureFixedRows(user);
+        ensureCanonicalRows(user);
         boolean changed = resetDailyRows(user);
         for (Map.Entry<String, QuestProgress> entry : user.getQuestProgress().entrySet()) {
             QuestProgress progress = entry.getValue();
@@ -202,8 +216,7 @@ public final class QuestService implements DomainEventListener {
                     && event.booleanAttribute("explosive")
                     && incrementTo(progress, "level.explosivePlants", event.getAmount(), 3);
             case WIN_WITH_SYMMETRIC_BOARD -> won(event) && event.booleanAttribute("boardSymmetric");
-            case KILLS_ONLY_BY_PLANT_FAMILY -> exclusiveKillBy(
-                    progress, event, "killerFamily", binding, 1);
+            case KILLS_ONLY_BY_PLANT_FAMILY -> familyOnlyWin(progress, event, binding);
             case WIN_WITHOUT_PLANT_FAMILY -> won(event)
                     && !containsToken(event.attribute("usedPlantFamilies"), binding);
             case WIN_DAY_LEVEL_WITH_NIGHT_PLANTS -> won(event)
@@ -212,7 +225,7 @@ public final class QuestService implements DomainEventListener {
             case MAX_DIFFICULTY_WIN_STREAK -> winStreak(progress, event);
             case FIRST_COLUMN_KILLS_WITHOUT_MOWER -> event.getType() == DomainEventType.ZOMBIE_KILLED
                     && event.intAttribute("tileX", -1) == 0
-                    && event.booleanAttribute("mowerReady")
+                    && !event.booleanAttribute("mowerReady")
                     && incrementTo(progress, "level.firstColumnKills", event.getAmount(), 10);
             case WIN_WITH_ASYMMETRIC_BOARD -> won(event)
                     && event.getAttributes().containsKey("boardSymmetric")
@@ -221,12 +234,16 @@ public final class QuestService implements DomainEventListener {
                     && event.intAttribute("plantsUsedCount", -1) == 3
                     && event.booleanAttribute("allUsedPlantsSunProducers");
             case WIN_WITH_EMPTY_COLUMN -> won(event)
-                    && containsToken(event.attribute("emptyColumns"), binding);
+                    && event.getAttributes().containsKey("plantedColumns")
+                    && !containsToken(event.attribute("plantedColumns"), binding);
             case WIN_WITH_EMPTY_ROW -> won(event)
-                    && containsToken(event.attribute("emptyRows"), binding);
+                    && event.getAttributes().containsKey("plantedRows")
+                    && !containsToken(event.attribute("plantedRows"), binding);
             case WIN_WITH_EMPTY_ROW_AND_COLUMN -> won(event)
-                    && containsToken(event.attribute("emptyRows"), binding)
-                    && containsToken(event.attribute("emptyColumns"), binding);
+                    && event.getAttributes().containsKey("plantedRows")
+                    && event.getAttributes().containsKey("plantedColumns")
+                    && !containsToken(event.attribute("plantedRows"), binding)
+                    && !containsToken(event.attribute("plantedColumns"), binding);
             case LAWNMOWER_KILLS -> event.getType() == DomainEventType.ZOMBIE_KILLED
                     && "lawnmower".equalsIgnoreCase(nullToEmpty(event.attribute("cause")))
                     && incrementTo(progress, "lawnmowerKills", event.getAmount(), numeric(binding));
@@ -292,6 +309,18 @@ public final class QuestService implements DomainEventListener {
             return false;
         }
         return incrementTo(progress, "level.exclusiveKills", event.getAmount(), target);
+    }
+
+    private boolean familyOnlyWin(QuestProgress progress, DomainEvent event, String expected) {
+        if (event.getType() == DomainEventType.ZOMBIE_KILLED) {
+            String key = equalsNormalized(expected, event.attribute("killerFamily"))
+                    ? "level.exclusiveKills" : "level.disqualifiedKills";
+            progress.increment(key, event.getAmount());
+            progress.setProgress(progress.counter("level.exclusiveKills"));
+            return false;
+        }
+        return won(event) && progress.counter("level.exclusiveKills") > 0
+                && progress.counter("level.disqualifiedKills") == 0;
     }
 
     private boolean winStreak(QuestProgress progress, DomainEvent event) {

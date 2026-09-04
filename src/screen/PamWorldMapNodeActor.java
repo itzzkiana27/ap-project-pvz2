@@ -2,21 +2,20 @@ package screen;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import pvz.libpvz.pam.PamPlayer;
 
 /** Scene2D wrapper for authentic PvZ2 world-map node PAMs. */
 final class PamWorldMapNodeActor extends Actor {
-    private static final float FIT_PADDING = 0.96f;
+    private static final float AUTHORED_WIDTH = 118f;
+    private static final float AUTHORED_HEIGHT = 72f;
 
     private final PamPlayer player;
     private final String pamPath;
     private final String clip;
     private float stateTime;
-    private Rectangle clipBounds;
     private float clipDuration;
-    private boolean boundsResolved;
+    private boolean durationResolved;
 
     PamWorldMapNodeActor(PamPlayer player, String pamPath, String clip) {
         this.player = player;
@@ -38,21 +37,13 @@ final class PamWorldMapNodeActor extends Actor {
             return;
         }
 
-        resolveBounds();
-        if (clipBounds == null || clipBounds.width <= 0f || clipBounds.height <= 0f) {
-            return;
-        }
-
-        float scale = Math.min(
-                getWidth() / clipBounds.width,
-                getHeight() / clipBounds.height
-        ) * FIT_PADDING;
-
-        float boundsCenterX = clipBounds.x + clipBounds.width * 0.5f;
-        float boundsCenterY = clipBounds.y + clipBounds.height * 0.5f;
-        float drawX = getX() + getWidth() * 0.5f - boundsCenterX * scale;
-        // PAM coordinates are Y-down; PamPlayer flips Y while drawing.
-        float drawY = getY() + getHeight() * 0.5f + boundsCenterY * scale;
+        // Glow and ray bounds vary by clip, but the authored node body is
+        // consistently about 118x72. Size by the body so every state matches.
+        float scale = Math.min(getWidth() / AUTHORED_WIDTH,
+                getHeight() / AUTHORED_HEIGHT);
+        float drawX = getX() + getWidth() * 0.5f;
+        float drawY = getY() + getHeight() * 0.5f;
+        resolveDuration();
 
         Color batchColor = batch.getColor();
         float oldR = batchColor.r;
@@ -68,23 +59,19 @@ final class PamWorldMapNodeActor extends Actor {
         );
         boolean completedState = "finished".equals(clip);
         float drawTime = completedState
-                ? Math.max(0f, clipDuration - 0.0001f)
-                : stateTime;
+                ? Math.max(0f, clipDuration - 0.0001f) : stateTime;
         player.draw(batch, pamPath, clip, drawTime,
                 drawX, drawY, scale, scale, !completedState);
         batch.setColor(oldR, oldG, oldB, oldA);
     }
 
-    private void resolveBounds() {
-        if (boundsResolved) {
-            return;
-        }
-        boundsResolved = true;
+    private void resolveDuration() {
+        if (durationResolved) return;
+        durationResolved = true;
         try {
-            clipBounds = player.bounds(pamPath, clip);
             clipDuration = player.clipDurationSeconds(pamPath, clip);
-        } catch (RuntimeException ex) {
-            clipBounds = null;
+        } catch (RuntimeException ignored) {
+            clipDuration = 0f;
         }
     }
 }
