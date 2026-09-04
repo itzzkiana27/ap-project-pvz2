@@ -47,6 +47,7 @@ import screen.PvzGame;
 import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -193,6 +194,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 missionInfo(),
                 this::resumeFromPause,
@@ -332,6 +334,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
     public void select(ZombieType type) {
         if (!canUse(type)) return;
         selectedZombie = type;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         actionLabel.setText(type.name().replace('_', ' ') + " SELECTED — CHOOSE A TILE");
         syncSeedBank();
     }
@@ -341,6 +344,7 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
         if (!canUse(type)) return false;
         selectedZombie = type;
         dragging = true;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         dragGhost = createZombieGhost(type);
         interactionLayer.addActor(dragGhost);
         actionLabel.setText("DROP ON OR RIGHT OF THE RED LINE");
@@ -405,8 +409,11 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
                 "place zombie -t " + selectedZombie.name()
                         + " -l (" + column + ", " + row + ")");
         showResult(result);
-        if (result.getStatus() && !canAfford(selectedZombie)) {
-            selectedZombie = null;
+        if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
+            if (!canAfford(selectedZombie)) {
+                selectedZombie = null;
+            }
         }
         syncScene();
     }
@@ -537,7 +544,11 @@ public final class IZombieScreen implements Screen, BattlefieldZombieSeedBank.Ha
             tickAccumulator -= ticks * TICK_SECONDS;
             Result<List<String>> result = app.getMiniGameController().advance(
                     Store.getLoggedInUser(), ticks);
-            if (!result.getStatus()) showResult(result);
+            if (!result.getStatus()) {
+                showResult(result);
+            } else {
+                game.getAudioManager().playEventMessages(result.getData());
+            }
         }
         syncAccumulator += delta;
         if (syncAccumulator >= .03f) {

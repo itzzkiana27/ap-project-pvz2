@@ -37,6 +37,7 @@ import pvz.libpvz.textures.TextureBank;
 import pvz.skin.PvzSkin;
 import screen.gameplay.*;
 import service.ScoredGameAward;
+import service.audio.AudioCue;
 
 import java.util.*;
 import java.util.List;
@@ -270,6 +271,7 @@ public final class ScoredGameBoardScreen implements Screen {
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 scoredMissionInfo(),
                 this::resumeFromPause,
@@ -509,6 +511,7 @@ public final class ScoredGameBoardScreen implements Screen {
                             return false;
                         }
                         draggingPlant = true;
+                        game.getAudioManager().play(AudioCue.PLANT_SELECT);
                         if (pamPlayer != null) {
                             dragGhost = new PamEnvironmentActor(
                                     pamPlayer,
@@ -561,6 +564,9 @@ public final class ScoredGameBoardScreen implements Screen {
                             return;
                         }
                         Result<String> result = scoredGameController.plant(type.name(), cell[1], cell[0]);
+                        if (result.getStatus()) {
+                            game.getAudioManager().play(AudioCue.PLANT_PLACE);
+                        }
                         checkForMiowPointAward(result.getMessage());
                         showAction(ScoredGameAward.stripAwardMarkers(result.getMessage()));
                     }
@@ -720,6 +726,7 @@ public final class ScoredGameBoardScreen implements Screen {
 
         Result<List<String>> advanced = scoredGameController.advance(ticks);
         if (advanced.getStatus() && !advanced.getData().isEmpty()) {
+            game.getAudioManager().playEventMessages(advanced.getData());
             String last = advanced.getData().get(advanced.getData().size() - 1);
             showAction(ScoredGameAward.stripAwardMarkers(last));
         }
@@ -1233,6 +1240,7 @@ public final class ScoredGameBoardScreen implements Screen {
     private void handleBoardClick(int row, int column) {
         Result<String> result = scoredGameController.collectSun(column, row);
         if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.SUN_COLLECT);
             showAction(result.getMessage());
         }
     }
@@ -1339,6 +1347,7 @@ public final class ScoredGameBoardScreen implements Screen {
         if (!result.getStatus()) {
             return;
         }
+        game.getAudioManager().play(AudioCue.SUN_COLLECT);
         actor.remove();
         sunPickupActors.remove(sun);
         checkForMiowPointAward(result.getMessage());

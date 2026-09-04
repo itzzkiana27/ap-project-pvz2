@@ -17,6 +17,10 @@ class CouchPlayMatchTest {
 
         String plant = running.plantPrices().keySet().iterator().next();
         String zombie = running.zombiePrices().keySet().iterator().next();
+        if (running.plants().stream().anyMatch(
+                existing -> existing.column() == 0 && existing.row() == 0)) {
+            match.shovelPlant("mouse-plants", 0, 0);
+        }
         match.placePlant("mouse-plants", plant, 0, 0);
         match.placeZombie(
                 "keyboard-zombies", zombie, running.redLineColumn(), 0);

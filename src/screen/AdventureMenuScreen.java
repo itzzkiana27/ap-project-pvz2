@@ -713,13 +713,23 @@ public final class AdventureMenuScreen implements Screen {
     }
 
     private Actor buildWorldMapNodeArt(Level level, boolean unlocked, boolean completed) {
+        // Every PAM clip has different transparent/effect bounds: fitting the
+        // whole clip made available and boss nodes tiny, while scaling it up
+        // made the finished disk far too large. Keep one consistently sized
+        // authored marker as the visual base, then layer the original PAM at
+        // its natural fit for subtle animation.
+        boolean activeBoss = level.isBossDeferred() && unlocked && !completed;
+        String markerAsset = activeBoss
+                ? "level_gray.png" : fallbackLevelNodeAsset(unlocked, completed);
+        Image markerBase = new Image(loadTexture(
+                ADVENTURE_ASSET_ROOT + markerAsset));
+        markerBase.setScaling(Scaling.fit);
+        if (activeBoss) {
+            markerBase.setColor(1f, 0.30f, 0.24f, 1f);
+        }
+
         if (!worldMapPamAvailable || pamPlayer == null) {
-            // Keep the menu usable if the extracted PvZ2 pack is unavailable.
-            Image fallback = new Image(loadTexture(
-                    ADVENTURE_ASSET_ROOT + fallbackLevelNodeAsset(unlocked, completed)
-            ));
-            fallback.setScaling(Scaling.fit);
-            return fallback;
+            return markerBase;
         }
 
         String pamPath;
@@ -733,7 +743,13 @@ public final class AdventureMenuScreen implements Screen {
         }
 
         String clip = !unlocked ? "locked_idle" : (completed ? "finished" : "unlocked");
-        return new PamWorldMapNodeActor(pamPlayer, pamPath, clip);
+        Stack marker = new Stack();
+        marker.add(markerBase);
+        PamWorldMapNodeActor animation =
+                new PamWorldMapNodeActor(pamPlayer, pamPath, clip);
+        animation.setColor(1f, 1f, 1f, 0.72f);
+        marker.add(animation);
+        return marker;
     }
 
     private String fallbackLevelNodeAsset(boolean unlocked, boolean completed) {

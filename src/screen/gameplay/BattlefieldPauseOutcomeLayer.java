@@ -3,6 +3,7 @@ package screen.gameplay;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
@@ -16,6 +17,8 @@ import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import model.inGame.GameOutcome;
+import service.audio.AudioCue;
+import service.audio.AudioManager;
 
 import java.util.List;
 
@@ -38,6 +41,7 @@ public final class BattlefieldPauseOutcomeLayer {
     private final Texture audioFillTexture;
     private final Texture audioKnobTexture;
     private final Skin skin;
+    private final AudioManager audioManager;
     private final boolean previewMode;
     private final BattlefieldMissionObjectives.MissionInfo missionInfo;
     private final Runnable resumeAction;
@@ -58,9 +62,11 @@ public final class BattlefieldPauseOutcomeLayer {
     private final TextButton retryButton;
     private final TextButton continueButton;
 
-    // UI-ready audio controls. These intentionally do not call an audio system yet.
     private Slider musicSlider;
     private Slider sfxSlider;
+    private Label musicValueLabel;
+    private Label sfxValueLabel;
+    private boolean syncingAudioControls;
 
     public BattlefieldPauseOutcomeLayer(
             Texture whiteTexture,
@@ -76,6 +82,7 @@ public final class BattlefieldPauseOutcomeLayer {
             Texture audioFillTexture,
             Texture audioKnobTexture,
             Skin skin,
+            AudioManager audioManager,
             boolean previewMode,
             BattlefieldMissionObjectives.MissionInfo missionInfo,
             Runnable resumeAction,
@@ -92,6 +99,7 @@ public final class BattlefieldPauseOutcomeLayer {
         this.audioFillTexture = audioFillTexture;
         this.audioKnobTexture = audioKnobTexture;
         this.skin = skin;
+        this.audioManager = audioManager;
         this.previewMode = previewMode;
         this.missionInfo = missionInfo;
         this.resumeAction = resumeAction;
@@ -132,11 +140,15 @@ public final class BattlefieldPauseOutcomeLayer {
             pauseGroup.setVisible(false);
             return;
         }
+        if (paused) {
+            syncAudioControls();
+        }
         pauseGroup.setVisible(paused);
     }
 
     public void showOutcome(GameOutcome outcome, String levelName) {
-        if (outcome == null || outcome == GameOutcome.RUNNING) {
+        if (outcome == null || outcome == GameOutcome.RUNNING
+                || outcomeGroup.isVisible()) {
             return;
         }
 
@@ -144,6 +156,9 @@ public final class BattlefieldPauseOutcomeLayer {
         outcomeGroup.setVisible(true);
 
         boolean won = outcome == GameOutcome.WON;
+        if (audioManager != null) {
+            audioManager.play(won ? AudioCue.WIN : AudioCue.LOSS);
+        }
         outcomeTitle.setText(won ? "LEVEL COMPLETE!" : "LEVEL FAILED");
         outcomeTitle.setColor(won
                 ? new Color(1f, 0.91f, 0.22f, 1f)
@@ -191,10 +206,8 @@ public final class BattlefieldPauseOutcomeLayer {
         level.setBounds(x + 100f, y + 286f, w - 200f, 26f);
         pauseGroup.addActor(level);
 
-        addObjectives(missionInfo.objectives(), x + 115f, y + 208f, 460f);
+        addObjectives(missionInfo.objectives(), x + 115f, y + 242f, 460f);
 
-        // Audio controls are fully interactive UI now, but intentionally remain
-        // disconnected from the audio engine until that system is integrated.
         addAudioControls(x, y);
         boolean showRestart = restartAction != null;
         final float buttonWidth = 185f;
@@ -248,9 +261,22 @@ public final class BattlefieldPauseOutcomeLayer {
         pauseGroup.addActor(musicLabel);
 
         musicSlider = new Slider(0f, 1f, 0.01f, false, style);
-        musicSlider.setValue(0.80f);
-        musicSlider.setBounds(panelX + 278f, panelY + 141f, 250f, 26f);
+        musicSlider.setBounds(panelX + 278f, panelY + 141f, 220f, 26f);
+        musicSlider.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                if (!syncingAudioControls && audioManager != null) {
+                    audioManager.setMusicVolume(musicSlider.getValue());
+                }
+                updateAudioValueLabels();
+            }
+        });
         pauseGroup.addActor(musicSlider);
+
+        musicValueLabel = new Label("", skin);
+        musicValueLabel.setAlignment(Align.right);
+        musicValueLabel.setBounds(panelX + 507f, panelY + 138f, 64f, 32f);
+        pauseGroup.addActor(musicValueLabel);
 
         Label sfxLabel = new Label("SOUND FX", skin, "medium_outline");
         sfxLabel.setAlignment(Align.right);
@@ -258,17 +284,55 @@ public final class BattlefieldPauseOutcomeLayer {
         pauseGroup.addActor(sfxLabel);
 
         sfxSlider = new Slider(0f, 1f, 0.01f, false, style);
-        sfxSlider.setValue(0.80f);
-        sfxSlider.setBounds(panelX + 278f, panelY + 108f, 250f, 26f);
+        sfxSlider.setBounds(panelX + 278f, panelY + 108f, 220f, 26f);
+        sfxSlider.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                if (!syncingAudioControls && audioManager != null) {
+                    audioManager.setSfxVolume(sfxSlider.getValue());
+                }
+                updateAudioValueLabels();
+            }
+        });
+        sfxSlider.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                if (audioManager != null) audioManager.play(AudioCue.UI_CLICK);
+            }
+        });
         pauseGroup.addActor(sfxSlider);
+
+        sfxValueLabel = new Label("", skin);
+        sfxValueLabel.setAlignment(Align.right);
+        sfxValueLabel.setBounds(panelX + 507f, panelY + 105f, 64f, 32f);
+        pauseGroup.addActor(sfxValueLabel);
+        syncAudioControls();
     }
 
-    /** Current pause-menu value, ready for the future audio-manager connection. */
+    private void syncAudioControls() {
+        if (musicSlider == null || sfxSlider == null) return;
+        syncingAudioControls = true;
+        musicSlider.setValue(audioManager == null ? 0.80f : audioManager.getMusicVolume());
+        sfxSlider.setValue(audioManager == null ? 0.80f : audioManager.getSfxVolume());
+        syncingAudioControls = false;
+        updateAudioValueLabels();
+    }
+
+    private void updateAudioValueLabels() {
+        if (musicValueLabel != null && musicSlider != null) {
+            musicValueLabel.setText(Math.round(musicSlider.getValue() * 100f) + "%");
+        }
+        if (sfxValueLabel != null && sfxSlider != null) {
+            sfxValueLabel.setText(Math.round(sfxSlider.getValue() * 100f) + "%");
+        }
+    }
+
+    /** Current pause-menu music volume. */
     public float getMusicVolumeUiValue() {
         return musicSlider == null ? 0.80f : musicSlider.getValue();
     }
 
-    /** Current pause-menu value, ready for the future audio-manager connection. */
+    /** Current pause-menu sound-effect volume. */
     public float getSfxVolumeUiValue() {
         return sfxSlider == null ? 0.80f : sfxSlider.getValue();
     }
@@ -277,20 +341,20 @@ public final class BattlefieldPauseOutcomeLayer {
         List<String> lines = objectives == null || objectives.isEmpty()
                 ? List.of("Don't let the zombies reach the house.")
                 : objectives;
-        float spacing = lines.size() > 2 ? 44f : 54f;
+        float spacing = lines.size() > 2 ? 34f : 46f;
 
         for (int i = 0; i < lines.size(); i++) {
             float lineY = y - i * spacing;
             Image bullet = new Image(bulletTexture);
             bullet.setScaling(Scaling.fit);
-            bullet.setBounds(x, lineY + 5f, 22f, 22f);
+            bullet.setBounds(x, lineY + 5f, 20f, 20f);
             pauseGroup.addActor(bullet);
 
             Label line = new Label(lines.get(i), skin);
             line.setWrap(true);
             line.setAlignment(Align.left);
             line.setColor(0.20f, 0.16f, 0.08f, 1f);
-            line.setBounds(x + 34f, lineY, width - 34f, 38f);
+            line.setBounds(x + 32f, lineY, width - 32f, 30f);
             pauseGroup.addActor(line);
         }
     }

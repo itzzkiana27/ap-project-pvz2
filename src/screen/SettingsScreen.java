@@ -5,15 +5,20 @@ import com.badlogic.gdx.Screen;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
+import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import controller.App;
 import controller.GameMenuController;
@@ -21,6 +26,7 @@ import controller.MenuController;
 import controller.SettingsMenuController;
 import model.Result;
 import pvz.skin.PvzSkin;
+import service.audio.AudioCue;
 
 public final class SettingsScreen implements Screen {
 
@@ -34,12 +40,20 @@ public final class SettingsScreen implements Screen {
 
     private SelectBox<String> difficultyBox;
     private SelectBox<String> gameSpeedBox;
+    private Slider musicVolumeSlider;
+    private Slider sfxVolumeSlider;
+    private Label musicVolumeValue;
+    private Label sfxVolumeValue;
+    private boolean syncingAudioControls;
     private CheckBox gridVisibleCheckBox;
     private CheckBox debugModeCheckBox;
     private Label statusLabel;
 
     private SpriteBatch batch;
     private Texture backgroundTexture;
+    private Texture audioTrackTexture;
+    private Texture audioFillTexture;
+    private Texture audioKnobTexture;
 
     public SettingsScreen(PvzGame game, App app) {
         this.game = game;
@@ -55,6 +69,9 @@ public final class SettingsScreen implements Screen {
 
         batch = new SpriteBatch();
         backgroundTexture = TextureQuality.load("ui/settingsBG.PNG");
+        audioTrackTexture = TextureQuality.load("ui/gameplay/hud/audio_slider_track.png");
+        audioFillTexture = TextureQuality.load("ui/gameplay/hud/audio_slider_fill.png");
+        audioKnobTexture = TextureQuality.load("ui/gameplay/hud/audio_slider_knob.png");
 
         Gdx.input.setInputProcessor(stage);
 
@@ -137,6 +154,38 @@ public final class SettingsScreen implements Screen {
         panel.add(gameSpeedBox)
                 .width(180f)
                 .row();
+
+        Label musicLabel = new Label("Music Volume", skin);
+        musicLabel.setFontScale(1.35f);
+        panel.add(musicLabel).left();
+
+        musicVolumeSlider = new Slider(0f, 1f, 0.01f, false, audioSliderStyle());
+        musicVolumeSlider.addListener(audioVolumeListener(true));
+        musicVolumeValue = new Label("", skin);
+        musicVolumeValue.setAlignment(com.badlogic.gdx.utils.Align.right);
+        Table musicControl = new Table();
+        musicControl.add(musicVolumeSlider).width(220f).height(28f);
+        musicControl.add(musicVolumeValue).width(64f).padLeft(10f);
+        panel.add(musicControl).width(294f).left().row();
+
+        Label sfxLabel = new Label("Sound FX Volume", skin);
+        sfxLabel.setFontScale(1.35f);
+        panel.add(sfxLabel).left();
+
+        sfxVolumeSlider = new Slider(0f, 1f, 0.01f, false, audioSliderStyle());
+        sfxVolumeSlider.addListener(audioVolumeListener(false));
+        sfxVolumeSlider.addListener(new ClickListener() {
+            @Override
+            public void clicked(InputEvent event, float x, float y) {
+                game.getAudioManager().play(AudioCue.UI_CLICK);
+            }
+        });
+        sfxVolumeValue = new Label("", skin);
+        sfxVolumeValue.setAlignment(com.badlogic.gdx.utils.Align.right);
+        Table sfxControl = new Table();
+        sfxControl.add(sfxVolumeSlider).width(220f).height(28f);
+        sfxControl.add(sfxVolumeValue).width(64f).padLeft(10f);
+        panel.add(sfxControl).width(294f).left().row();
 
         /*
          * Grid option
@@ -291,6 +340,12 @@ public final class SettingsScreen implements Screen {
             );
         }
 
+        syncingAudioControls = true;
+        musicVolumeSlider.setValue(game.getAudioManager().getMusicVolume());
+        sfxVolumeSlider.setValue(game.getAudioManager().getSfxVolume());
+        syncingAudioControls = false;
+        updateAudioValueLabels();
+
         statusLabel.setText(
                 "Settings loaded."
         );
@@ -320,6 +375,9 @@ public final class SettingsScreen implements Screen {
 
                 boolean debugMode =
                         debugModeCheckBox.isChecked();
+
+                game.getAudioManager().setMusicVolume(musicVolumeSlider.getValue());
+                game.getAudioManager().setSfxVolume(sfxVolumeSlider.getValue());
 
                 Result<Integer> difficultyResult =
                         settingsController.changeDifficulty(
@@ -364,6 +422,41 @@ public final class SettingsScreen implements Screen {
                 }
             }
         };
+    }
+
+    private Slider.SliderStyle audioSliderStyle() {
+        Slider.SliderStyle style = new Slider.SliderStyle();
+        style.background = new TextureRegionDrawable(new TextureRegion(audioTrackTexture));
+        style.knobBefore = new TextureRegionDrawable(new TextureRegion(audioFillTexture));
+        style.knob = new TextureRegionDrawable(new TextureRegion(audioKnobTexture));
+        return style;
+    }
+
+    private ChangeListener audioVolumeListener(boolean music) {
+        return new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                Slider slider = (Slider) actor;
+                if (syncingAudioControls) return;
+                if (music) {
+                    game.getAudioManager().setMusicVolume(slider.getValue());
+                } else {
+                    game.getAudioManager().setSfxVolume(slider.getValue());
+                }
+                updateAudioValueLabels();
+            }
+        };
+    }
+
+    private void updateAudioValueLabels() {
+        if (musicVolumeValue != null && musicVolumeSlider != null) {
+            musicVolumeValue.setText(
+                    Math.round(musicVolumeSlider.getValue() * 100f) + "%");
+        }
+        if (sfxVolumeValue != null && sfxVolumeSlider != null) {
+            sfxVolumeValue.setText(
+                    Math.round(sfxVolumeSlider.getValue() * 100f) + "%");
+        }
     }
 
     private ChangeListener backListener() {
@@ -458,6 +551,16 @@ public final class SettingsScreen implements Screen {
 
         if (backgroundTexture != null) {
             backgroundTexture.dispose();
+        }
+
+        if (audioTrackTexture != null) {
+            audioTrackTexture.dispose();
+        }
+        if (audioFillTexture != null) {
+            audioFillTexture.dispose();
+        }
+        if (audioKnobTexture != null) {
+            audioKnobTexture.dispose();
         }
 
         if (batch != null) {

@@ -33,7 +33,11 @@ bin/
 /.gradle/
 /out/
 
+
 # local save data
 /data/
 *.patch
 pvz2-latest-main.zip
+/src-backup-before-audio/
+/src-backup-before-audio-polish/
+/src-backup-before-phase3/

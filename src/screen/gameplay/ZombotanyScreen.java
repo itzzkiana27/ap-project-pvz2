@@ -57,6 +57,7 @@ import screen.PvzGame;
 import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -393,6 +394,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 missionInfo(),
                 this::resumeFromPause,
@@ -560,6 +562,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
             return false;
         }
         dragging = true;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         dragGhost = createPlantGhost(type);
         if (dragGhost != null) {
             interactionLayer.addActor(dragGhost);
@@ -600,6 +603,9 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                 "plant plant -t " + type.name() + " -l ("
                         + cell[1] + ", " + cell[0] + ")");
         showResult(result);
+        if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
+        }
         syncScene();
     }
 
@@ -679,11 +685,14 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
         if (cell[0] < 0) {
             return;
         }
-        Result<String> result = toolMode == ToolMode.SHOVEL
+        ToolMode appliedTool = toolMode;
+        Result<String> result = appliedTool == ToolMode.SHOVEL
                 ? boardController.pluckPlant(cell[1], cell[0])
                 : boardController.feedPlant(cell[1], cell[0]);
         showResult(result);
         if (result.getStatus()) {
+            game.getAudioManager().play(appliedTool == ToolMode.SHOVEL
+                    ? AudioCue.SHOVEL : AudioCue.PLANT_FOOD_USE);
             toolMode = ToolMode.NONE;
         }
         syncScene();
@@ -932,6 +941,7 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
             var collected = session.getSimulation().collectSun(
                     entry.getKey().getTileX(), entry.getKey().getTileY());
             if (collected.isCollected()) {
+                game.getAudioManager().play(AudioCue.SUN_COLLECT);
                 actor.remove();
                 sunActors.remove(entry.getKey());
                 actionLabel.setText(collected.isExploded()
@@ -995,6 +1005,8 @@ public final class ZombotanyScreen implements Screen, BattlefieldSeedBank.SeedDr
                     Store.getLoggedInUser(), ticks);
             if (!result.getStatus()) {
                 showResult(result);
+            } else {
+                game.getAudioManager().playEventMessages(result.getData());
             }
         }
         syncAccumulator += delta;

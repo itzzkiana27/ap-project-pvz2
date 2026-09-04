@@ -49,6 +49,7 @@ import screen.PvzGame;
 import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -191,6 +192,7 @@ public final class BeghouledScreen implements Screen {
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 missionInfo(),
                 this::resumeFromPause,
@@ -397,6 +399,9 @@ public final class BeghouledScreen implements Screen {
         Result<String> result = state().swap(
                 session, selectedColumn, selectedRow, column, row);
         showResult(result);
+        if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.PROJECTILE_HIT);
+        }
         clearSelection();
         syncScene();
     }
@@ -404,6 +409,7 @@ public final class BeghouledScreen implements Screen {
     private void selectCell(int column, int row) {
         selectedColumn = column;
         selectedRow = row;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         Rectangle bounds = layout.cellBounds(row, column);
         selectedTile.setBounds(bounds.x + 2f, bounds.y + 2f,
                 bounds.width - 4f, bounds.height - 4f);
@@ -504,6 +510,8 @@ public final class BeghouledScreen implements Screen {
                     Store.getLoggedInUser(), ticks);
             if (!result.getStatus()) {
                 showResult(result);
+            } else {
+                game.getAudioManager().playEventMessages(result.getData());
             }
         }
         syncAccumulator += delta;

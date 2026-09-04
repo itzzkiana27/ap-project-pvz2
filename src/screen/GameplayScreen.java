@@ -69,6 +69,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import util.SeededRandomSource;
+import service.audio.AudioCue;
 
 /**
  * Phase-2 battlefield screen: shared environment, gameplay HUD and interaction tools.
@@ -575,6 +576,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 previewMode,
                 missionInfo,
                 this::resumeFromPause,
@@ -1083,6 +1085,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         if (missionStartLayer != null) {
             missionStartLayer.hide();
         }
+        game.getAudioManager().play(AudioCue.READY_SET_PLANT);
     }
 
     private void saveAndExitGameplay() {
@@ -1321,6 +1324,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
 
         Result<List<String>> advanced = gameplayController.advanceTime(ticks);
         if (advanced.getStatus()) {
+            game.getAudioManager().playEventMessages(advanced.getData());
             if (rewardFeedbackLayer != null) {
                 rewardFeedbackLayer.consumeEvents(advanced.getData());
             }
@@ -1777,6 +1781,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         }
         actor.remove();
         plantFoodPickupActors.remove(pickup);
+        game.getAudioManager().play(AudioCue.PLANT_FOOD_SPAWN);
         showAction(result.getMessage());
     }
 
@@ -1793,6 +1798,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         // this same input frame as well, so there is never a lingering asset.
         actor.remove();
         sunPickupActors.remove(sun);
+        game.getAudioManager().play(AudioCue.SUN_COLLECT);
         showAction(result.getMessage());
     }
 
@@ -1975,6 +1981,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             showAction(result.getMessage());
             if (result.getStatus()) {
                 removePlantedActor(row, column);
+                game.getAudioManager().play(AudioCue.SHOVEL);
                 toolMode = ToolMode.NONE;
                 if (selectedHighlight != null) {
                     selectedHighlight.setVisible(false);
@@ -1988,6 +1995,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             showAction(result.getMessage());
             if (result.getStatus()) {
                 spawnPlantFoodEffect(row, column);
+                game.getAudioManager().play(AudioCue.PLANT_FOOD_USE);
                 toolMode = ToolMode.NONE;
                 if (selectedHighlight != null) {
                     selectedHighlight.setVisible(false);
@@ -2397,6 +2405,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         }
 
         draggingPlant = true;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
 
         if (pamPlayer != null) {
             dragGhost = new PamEnvironmentActor(
@@ -2464,6 +2473,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         showAction(result.getMessage());
         if (result.getStatus()) {
             spawnPlantedIdleActor(type, row, column);
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
         }
     }
 
@@ -2564,6 +2574,7 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             // applied to the wrong animation file, which could make the actor
             // disappear as soon as it acted.  Show the effective plant instead.
             spawnPlantedIdleActor(copiedType, row, column);
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
         }
     }
 

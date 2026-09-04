@@ -49,6 +49,7 @@ import screen.PamAssetQuality;
 import screen.PvzGame;
 import screen.NetworkScreen;
 import screen.TextureQuality;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -78,6 +79,7 @@ public final class NetworkIZombieScreen implements Screen,
     private static final float PROJECTILE_PREDICTION_HORIZON_SECONDS = .14f;
     private static final float PROJECTILE_CORRECTION_SECONDS = .055f;
     private static final String HUD_ROOT = "ui/gameplay/hud/";
+    private static final String REACTION_ROOT = "ui/network/reactions/";
     private static final String WALL_NUT_ATLAS = "PLANTWALLNUT_768_00.PNG";
     private static final String TALL_NUT_ATLAS = "PLANTTALLNUT_768_00.PNG";
     private static final int NETWORK_PLANT_FOOD_SLOTS = 3;
@@ -104,6 +106,7 @@ public final class NetworkIZombieScreen implements Screen,
     private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
     private final Map<Long, ProjectileMotion> projectileMotions = new HashMap<>();
     private final Set<Long> visibleProjectileImpactIds = new HashSet<>();
+    private final Set<Long> previousZombieIds = new HashSet<>();
     private final Map<Long, PamEnvironmentActor> networkPlantActors = new HashMap<>();
     private final Map<Long, NutPlantFoodArmorActor> networkNutArmorActors = new HashMap<>();
     private final Map<Long, Long> fallbackPlantAttackSequences = new HashMap<>();
@@ -171,6 +174,8 @@ public final class NetworkIZombieScreen implements Screen,
     private long snapshotReceivedNanos;
     private boolean paletteBuilt;
     private boolean matchReadyAnnounced;
+    private boolean zombieAudioPrimed;
+    private long lastZombieGroanAtMillis = Long.MIN_VALUE;
     private boolean outcomePresented;
     private boolean finished;
     private boolean disposed;
@@ -409,6 +414,7 @@ public final class NetworkIZombieScreen implements Screen,
         }
         outcomePresented = true;
         boolean won = value.winnerRole() == assignment.role();
+        game.getAudioManager().play(won ? AudioCue.WIN : AudioCue.LOSS);
         outcomeTitle.setText(won ? "NETWORK VICTORY!" : "NETWORK DEFEAT");
         outcomeTitle.setColor(won
                 ? new Color(1f, .91f, .22f, 1f)
@@ -457,27 +463,20 @@ public final class NetworkIZombieScreen implements Screen,
         reactionMenu = new Table();
         reactionMenu.setBackground(
                 skin.getDrawable("image_ui_dialog_asset_inner_bkgd_10"));
-        reactionMenu.setBounds(82f, 68f, 620f, 208f);
-        reactionMenu.pad(8f);
-        addReactionRow("TEXT", ReactionType.GOOD_GAME,
+        reactionMenu.setBounds(82f, 68f, 620f, 224f);
+        reactionMenu.pad(10f);
+        addReactionRow("MESSAGES", ReactionType.GOOD_GAME,
                 ReactionType.WELL_PLAYED, ReactionType.WATCH_OUT);
-        addReactionRow("EMOJI", ReactionType.SMILE,
+        addReactionRow("EMOJIS", ReactionType.SMILE,
                 ReactionType.ANGRY, ReactionType.BRAIN);
-        addReactionRow("STICKER", ReactionType.SUNFLOWER_WAVE,
+        addReactionRow("BONUS", ReactionType.SUNFLOWER_WAVE,
                 ReactionType.ZOMBIE_DANCE, ReactionType.BRAIN_PARTY);
         reactionMenu.setVisible(false);
         controls.addActor(reactionMenu);
 
-        Texture iconTexture = communicationTexture();
-        ImageButton toggle = new ImageButton(
-                new TextureRegionDrawable(iconTexture));
+        ImageButton toggle = reactionImageButton(ReactionType.SMILE, () ->
+                reactionMenu.setVisible(!reactionMenu.isVisible()));
         toggle.setBounds(16f, 68f, 58f, 58f);
-        toggle.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                reactionMenu.setVisible(!reactionMenu.isVisible());
-            }
-        });
         controls.addActor(toggle);
         return controls;
     }
@@ -499,37 +498,72 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private void addReactionButton(ReactionType reaction) {
-        String caption = "TEXT".equals(reaction.getCategory())
-                ? reaction.getDisplayText() : reaction.name().replace('_', ' ');
-        TextButton button = new TextButton(caption, skin, "purple");
-        button.addListener(new ChangeListener() {
+        if ("TEXT".equals(reaction.getCategory())) {
+            TextButton button = new TextButton(reaction.getDisplayText(), skin, "purple");
+            button.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    sendReaction(reaction);
+                }
+            });
+            reactionMenu.add(button).width(164f).height(52f).pad(2f);
+            return;
+        }
+
+        Table graphicalButton = new Table();
+        graphicalButton.setTouchable(Touchable.enabled);
+        graphicalButton.addListener(new ClickListener() {
             @Override
-            public void changed(ChangeEvent event, Actor actor) {
+            public void clicked(InputEvent event, float x, float y) {
                 sendReaction(reaction);
             }
         });
-        reactionMenu.add(button).width(164f).height(52f).pad(2f);
+        ImageButton icon = reactionImageButton(reaction, () -> { });
+        Label name = new Label(reactionCaption(reaction), skin);
+        name.setAlignment(Align.center);
+        name.setFontScale(.72f);
+        name.setColor("STICKER".equals(reaction.getCategory())
+                ? ZOMBIE_PURPLE : Color.WHITE);
+        name.setTouchable(Touchable.disabled);
+        graphicalButton.add(icon).size(54f).padLeft(3f);
+        graphicalButton.add(name).width(100f).height(52f).padRight(3f);
+        reactionMenu.add(graphicalButton).width(164f).height(56f).pad(1f);
     }
 
-    private Texture communicationTexture() {
-        Pixmap pixmap = new Pixmap(64, 64, Pixmap.Format.RGBA8888);
-        pixmap.setColor(.05f, .12f, .24f, 1f);
-        pixmap.fillCircle(32, 32, 31);
-        pixmap.setColor(1f, .84f, .12f, 1f);
-        pixmap.fillRectangle(13, 15, 38, 29);
-        pixmap.fillCircle(18, 20, 5);
-        pixmap.fillCircle(46, 20, 5);
-        pixmap.fillCircle(18, 39, 5);
-        pixmap.fillCircle(46, 39, 5);
-        pixmap.fillTriangle(19, 44, 29, 44, 19, 54);
-        pixmap.setColor(.05f, .12f, .24f, 1f);
-        pixmap.fillCircle(23, 29, 3);
-        pixmap.fillCircle(32, 29, 3);
-        pixmap.fillCircle(41, 29, 3);
-        Texture texture = new Texture(pixmap);
-        pixmap.dispose();
-        generatedTextures.add(texture);
-        return texture;
+    private ImageButton reactionImageButton(ReactionType reaction, Runnable action) {
+        TextureRegionDrawable graphic = new TextureRegionDrawable(
+                new TextureRegion(reactionTexture(reaction)));
+        TextButton.TextButtonStyle base =
+                skin.get("purple", TextButton.TextButtonStyle.class);
+        ImageButton.ImageButtonStyle style = new ImageButton.ImageButtonStyle();
+        style.up = base.up;
+        style.over = base.over == null ? base.up : base.over;
+        style.down = base.down;
+        style.imageUp = graphic;
+        style.imageOver = graphic;
+        style.imageDown = graphic;
+
+        ImageButton button = new ImageButton(style);
+        button.getImage().setScaling(Scaling.fit);
+        button.addListener(new ChangeListener() {
+            @Override
+            public void changed(ChangeEvent event, Actor actor) {
+                action.run();
+            }
+        });
+        return button;
+    }
+
+    private String reactionCaption(ReactionType reaction) {
+        return switch (reaction) {
+            case SMILE -> "HAPPY";
+            case ANGRY -> "ANGRY";
+            case BRAIN -> "BRAIN";
+            case SUNFLOWER_WAVE -> "WAVE";
+            case ZOMBIE_DANCE -> "DANCE";
+            case BRAIN_PARTY -> "PARTY";
+            default -> reaction.getDisplayText();
+        };
     }
 
     private void sendReaction(ReactionType reaction) {
@@ -1021,6 +1055,7 @@ public final class NetworkIZombieScreen implements Screen,
             } else {
                 actionLabel.setColor(GOLD);
                 actionLabel.setText(readable(unitToken) + " DEPLOYED");
+                game.getAudioManager().play(AudioCue.PLANT_PLACE);
                 flashPlacementResult(row, column, true);
                 selectedUnit = null;
                 removeDragGhost();
@@ -1078,6 +1113,7 @@ public final class NetworkIZombieScreen implements Screen,
             }
         }
 
+        ToolMode appliedTool = toolMode;
         var request = toolMode == ToolMode.SHOVEL
                 ? network.shovelPlant(assignment.matchId(), column, row)
                 : network.usePlantFood(assignment.matchId(), column, row);
@@ -1092,6 +1128,8 @@ public final class NetworkIZombieScreen implements Screen,
             flashPlacementResult(row, column, true);
             actionLabel.setColor(GOLD);
             actionLabel.setText("ACTION APPLIED");
+            game.getAudioManager().play(appliedTool == ToolMode.SHOVEL
+                    ? AudioCue.SHOVEL : AudioCue.PLANT_FOOD_USE);
             applySnapshot(updated);
         }));
     }
@@ -1106,6 +1144,7 @@ public final class NetworkIZombieScreen implements Screen,
         }
         clearToolSelection();
         selectedUnit = type.name();
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         createDragGhost(PlantIconCatalog.assetPath(type));
         return true;
     }
@@ -1122,6 +1161,7 @@ public final class NetworkIZombieScreen implements Screen,
         if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return;
         clearToolSelection();
         selectedUnit = type.name();
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         actionLabel.setText("SELECTED " + readable(type.name()) + " - CHOOSE A TILE");
         syncRoleSeedBank();
     }
@@ -1130,6 +1170,7 @@ public final class NetworkIZombieScreen implements Screen,
         if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return false;
         clearToolSelection();
         selectedUnit = type.name();
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         createDragGhost(zombieIconAsset(type));
         return true;
     }
@@ -1220,27 +1261,44 @@ public final class NetworkIZombieScreen implements Screen,
     private void showReaction(MatchReaction value) {
         if (reactionPopup != null) reactionPopup.remove();
         reactionPopup = new Group();
-        reactionPopup.setBounds(930f, 470f, 320f, 160f);
+        reactionPopup.setBounds(892f, 438f, 356f, 210f);
+        reactionPopup.setOrigin(178f, 105f);
+        reactionPopup.setScale(.78f);
         reactionPopup.setTouchable(Touchable.disabled);
 
-        Image background = new Image(whiteTexture);
-        background.setColor(.03f, .08f, .14f, .94f);
-        background.setBounds(0f, 0f, 320f, 160f);
+        Image background = new Image(
+                skin.getDrawable("image_ui_dialog_asset_inner_bkgd_10"));
+        background.setColor(.08f, .13f, .22f, .98f);
+        background.setBounds(0f, 0f, 356f, 210f);
         reactionPopup.addActor(background);
+        addReactionPopupBar(0f, 205f, 356f, 5f, GOLD);
+        addReactionPopupBar(0f, 0f, 356f, 5f, GOLD);
+
+        String categoryText = "STICKER".equals(value.reaction().getCategory())
+                ? "BONUS STICKER" : value.reaction().getCategory();
+        Label category = new Label(categoryText, skin);
+        category.setColor("STICKER".equals(value.reaction().getCategory())
+                ? ZOMBIE_PURPLE : PLANT_GREEN);
+        category.setAlignment(Align.center);
+        category.setFontScale(.76f);
+        category.setBounds(18f, 160f, 320f, 20f);
+        reactionPopup.addActor(category);
 
         Label sender = new Label(value.senderUsername(), skin, "medium_outline");
         sender.setColor(GOLD);
         sender.setAlignment(Align.center);
-        sender.setBounds(12f, 124f, 296f, 28f);
+        sender.setBounds(18f, 181f, 320f, 24f);
         reactionPopup.addActor(sender);
 
         if (!"TEXT".equals(value.reaction().getCategory())) {
             Image graphic = new Image(reactionTexture(value.reaction()));
             graphic.setScaling(Scaling.fit);
-            graphic.setBounds(115f, 18f, 90f, 100f);
-            graphic.setOrigin(45f, 50f);
+            graphic.setBounds(108f, 16f, 140f, 140f);
+            graphic.setOrigin(70f, 70f);
             if ("STICKER".equals(value.reaction().getCategory())) {
                 animateSticker(graphic, value.reaction());
+            } else {
+                animateEmoji(graphic);
             }
             reactionPopup.addActor(graphic);
         } else {
@@ -1249,40 +1307,87 @@ public final class NetworkIZombieScreen implements Screen,
             text.setColor(Color.WHITE);
             text.setAlignment(Align.center);
             text.setWrap(true);
-            text.setBounds(20f, 32f, 280f, 80f);
+            text.setBounds(28f, 46f, 300f, 108f);
             reactionPopup.addActor(text);
         }
+
+        float visibleSeconds = "STICKER".equals(value.reaction().getCategory())
+                ? 3.8f : 3f;
         reactionPopup.getColor().a = 0f;
         reactionPopup.addAction(Actions.sequence(
-                Actions.fadeIn(.15f),
-                Actions.delay(3f),
-                Actions.fadeOut(.35f),
+                Actions.parallel(
+                        Actions.fadeIn(.16f),
+                        Actions.scaleTo(1f, 1f, .22f)),
+                Actions.delay(visibleSeconds),
+                Actions.parallel(
+                        Actions.fadeOut(.30f),
+                        Actions.scaleTo(.86f, .86f, .30f)),
                 Actions.removeActor()));
         stage.addActor(reactionPopup);
+    }
+
+    private void addReactionPopupBar(
+            float x, float y, float width, float height, Color color
+    ) {
+        Image bar = new Image(whiteTexture);
+        bar.setColor(color);
+        bar.setBounds(x, y, width, height);
+        bar.setTouchable(Touchable.disabled);
+        reactionPopup.addActor(bar);
     }
 
     private void animateSticker(Image graphic, ReactionType reaction) {
         if (reaction == ReactionType.SUNFLOWER_WAVE) {
             graphic.addAction(Actions.forever(Actions.sequence(
-                    Actions.rotateBy(14f, .18f),
-                    Actions.rotateBy(-28f, .36f),
-                    Actions.rotateBy(14f, .18f))));
+                    Actions.parallel(
+                            Actions.rotateBy(12f, .18f),
+                            Actions.moveBy(0f, 4f, .18f)),
+                    Actions.parallel(
+                            Actions.rotateBy(-24f, .36f),
+                            Actions.moveBy(0f, -8f, .36f)),
+                    Actions.parallel(
+                            Actions.rotateBy(12f, .18f),
+                            Actions.moveBy(0f, 4f, .18f)))));
         } else if (reaction == ReactionType.ZOMBIE_DANCE) {
             graphic.addAction(Actions.forever(Actions.sequence(
-                    Actions.moveBy(12f, 0f, .16f),
-                    Actions.moveBy(-24f, 0f, .32f),
-                    Actions.moveBy(12f, 0f, .16f))));
+                    Actions.parallel(
+                            Actions.moveBy(14f, 4f, .15f),
+                            Actions.rotateBy(6f, .15f)),
+                    Actions.parallel(
+                            Actions.moveBy(-28f, -8f, .30f),
+                            Actions.rotateBy(-12f, .30f)),
+                    Actions.parallel(
+                            Actions.moveBy(14f, 4f, .15f),
+                            Actions.rotateBy(6f, .15f)))));
         } else {
             graphic.addAction(Actions.forever(Actions.sequence(
-                    Actions.scaleTo(1.18f, 1.18f, .22f),
-                    Actions.scaleTo(.90f, .90f, .22f),
-                    Actions.scaleTo(1f, 1f, .12f))));
+                    Actions.parallel(
+                            Actions.scaleTo(1.16f, 1.16f, .20f),
+                            Actions.rotateBy(7f, .20f)),
+                    Actions.parallel(
+                            Actions.scaleTo(.92f, .92f, .24f),
+                            Actions.rotateBy(-14f, .24f)),
+                    Actions.parallel(
+                            Actions.scaleTo(1f, 1f, .16f),
+                            Actions.rotateBy(7f, .16f)))));
         }
+    }
+
+    private void animateEmoji(Image graphic) {
+        graphic.addAction(Actions.forever(Actions.sequence(
+                Actions.scaleTo(1.06f, 1.06f, .32f),
+                Actions.scaleTo(.98f, .98f, .32f),
+                Actions.scaleTo(1f, 1f, .12f))));
     }
 
     private Texture reactionTexture(ReactionType reaction) {
         Texture existing = reactionTextures.get(reaction);
         if (existing != null) return existing;
+        Texture authored = loadTexture(reactionAsset(reaction));
+        if (authored != null) {
+            reactionTextures.put(reaction, authored);
+            return authored;
+        }
         Pixmap pixmap = new Pixmap(72, 72, Pixmap.Format.RGBA8888);
         pixmap.setColor(0f, 0f, 0f, 0f);
         pixmap.fill();
@@ -1346,6 +1451,18 @@ public final class NetworkIZombieScreen implements Screen,
         return texture;
     }
 
+    private String reactionAsset(ReactionType reaction) {
+        return REACTION_ROOT + switch (reaction) {
+            case SMILE -> "emoji_happy.png";
+            case ANGRY -> "emoji_angry.png";
+            case BRAIN -> "emoji_brain.png";
+            case SUNFLOWER_WAVE -> "sticker_sunflower_wave.png";
+            case ZOMBIE_DANCE -> "sticker_zombie_dance.png";
+            case BRAIN_PARTY -> "sticker_brain_party.png";
+            default -> "emoji_happy.png";
+        };
+    }
+
     private void drawBrain(Pixmap pixmap) {
         pixmap.setColor(1f, .42f, .68f, 1f);
         pixmap.fillCircle(27, 36, 22);
@@ -1374,7 +1491,7 @@ public final class NetworkIZombieScreen implements Screen,
         brainLabel.setText("BRAINS  " + eaten + "/" + value.brains().size());
         statusLabel.setText(switch (value.status()) {
             case "WAITING" -> "WAITING FOR THE OTHER PLAYER";
-            case "RUNNING" -> "MATCH RUNNING - SERVER TICK " + value.tick();
+            case "RUNNING" -> "MATCH RUNNING";
             case "FINISHED" -> outcomeText(value);
             default -> value.status();
         });
@@ -1386,6 +1503,7 @@ public final class NetworkIZombieScreen implements Screen,
                     : "SELECT A ZOMBIE");
         }
         syncBrains(value);
+        syncZombieAudio(value);
         var visualWorld = renderWorld.apply(value);
         // Plants remain server-authoritative, but their client presentation uses
         // the real PvZ PAMs (idle/attack/Plant Food/damage clips) at Adventure scale.
@@ -1429,6 +1547,7 @@ public final class NetworkIZombieScreen implements Screen,
             }
             if (!wasEaten && state.eaten()) {
                 actionLabel.setText("BRAIN EATEN IN LANE " + (state.row() + 1));
+                game.getAudioManager().play(AudioCue.ZOMBIE_BITE);
             }
             renderedBrains.put(state.row(), state.eaten());
         }
@@ -1584,9 +1703,16 @@ public final class NetworkIZombieScreen implements Screen,
     private void syncProjectileImpacts(MatchSnapshot value) {
         Set<Long> live = value.impacts().stream()
                 .map(MatchSnapshot.ImpactState::id).collect(Collectors.toSet());
-        if (pamPlayer != null) {
-            for (MatchSnapshot.ImpactState impact : value.impacts()) {
-                if (!visibleProjectileImpactIds.add(impact.id())) continue;
+        for (MatchSnapshot.ImpactState impact : value.impacts()) {
+            if (!visibleProjectileImpactIds.add(impact.id())) continue;
+
+            boolean targetDefeated = impact.targetZombieId() >= 0L
+                    && value.zombies().stream().noneMatch(
+                    zombie -> zombie.id() == impact.targetZombieId());
+            game.getAudioManager().play(targetDefeated
+                    ? AudioCue.ZOMBIE_DEFEAT : AudioCue.PROJECTILE_HIT);
+
+            if (pamPlayer != null) {
                 if (impact.blocked() && zombieActors != null && impact.targetZombieId() >= 0L) {
                     zombieActors.flashParasolBlock(impact.targetZombieId());
                 }
@@ -1612,6 +1738,41 @@ public final class NetworkIZombieScreen implements Screen,
             }
         }
         visibleProjectileImpactIds.retainAll(live);
+    }
+
+    /** Plays one restrained, authoritative groan when a zombie enters the match. */
+    private void syncZombieAudio(MatchSnapshot value) {
+        Set<Long> live = value.zombies().stream()
+                .map(MatchSnapshot.ZombieState::id).collect(Collectors.toSet());
+        if (!zombieAudioPrimed) {
+            previousZombieIds.addAll(live);
+            zombieAudioPrimed = true;
+            return;
+        }
+
+        for (MatchSnapshot.ZombieState zombie : value.zombies()) {
+            if (!previousZombieIds.contains(zombie.id())) {
+                playZombieGroan(zombie.id());
+                break;
+            }
+        }
+        previousZombieIds.clear();
+        previousZombieIds.addAll(live);
+    }
+
+    private void playZombieGroan(long zombieId) {
+        long now = System.currentTimeMillis();
+        if (lastZombieGroanAtMillis != Long.MIN_VALUE
+                && now - lastZombieGroanAtMillis < 900L) {
+            return;
+        }
+        lastZombieGroanAtMillis = now;
+        AudioCue cue = switch ((int) Math.floorMod(zombieId, 3L)) {
+            case 0 -> AudioCue.ZOMBIE_GROAN_1;
+            case 1 -> AudioCue.ZOMBIE_GROAN_2;
+            default -> AudioCue.ZOMBIE_GROAN_3;
+        };
+        game.getAudioManager().play(cue);
     }
 
     private void syncNetworkPlants(MatchSnapshot value) {
@@ -1702,6 +1863,7 @@ public final class NetworkIZombieScreen implements Screen,
                         plant.id(), 0) + 1;
                 networkPlantDamageSequences.put(plant.id(), damageSequence);
                 actor.setDamageSequence(damageSequence);
+                game.getAudioManager().play(AudioCue.ZOMBIE_BITE);
             }
             networkPlantCombinedHealth.put(plant.id(), combinedHealth);
 
@@ -2236,5 +2398,6 @@ public final class NetworkIZombieScreen implements Screen,
         textures.clear();
         generatedTextures.clear();
         visibleProjectileImpactIds.clear();
+        previousZombieIds.clear();
     }
 }

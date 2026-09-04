@@ -44,6 +44,7 @@ import screen.TextureQuality;
 import screen.TravelLogScreen;
 import server.match.MatchRuleException;
 import server.match.NetworkIZombieMatch;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -303,6 +304,7 @@ public final class CouchIZombieScreen implements Screen,
             String message = match.placePlant(
                     PLANT_PLAYER, selectedPlant, cell[1], cell[0]);
             actionLabel.setText(message.toUpperCase(Locale.ROOT));
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
             applySnapshot(match.snapshot());
         } catch (MatchRuleException exception) {
             actionLabel.setText(exception.getMessage().toUpperCase(Locale.ROOT));
@@ -314,6 +316,7 @@ public final class CouchIZombieScreen implements Screen,
             String message = match.placeZombie(
                     ZOMBIE_PLAYER, type, column, row);
             actionLabel.setText(message.toUpperCase(Locale.ROOT));
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
             applySnapshot(match.snapshot());
         } catch (MatchRuleException exception) {
             actionLabel.setText(exception.getMessage().toUpperCase(Locale.ROOT));
@@ -338,11 +341,14 @@ public final class CouchIZombieScreen implements Screen,
 
     private void applyPlantTool(int column, int row) {
         try {
+            ToolMode appliedTool = toolMode;
             String message = toolMode == ToolMode.SHOVEL
                     ? match.shovelPlant(PLANT_PLAYER, column, row)
                     : match.usePlantFood(PLANT_PLAYER, column, row);
             toolMode = ToolMode.NONE;
             actionLabel.setText(message.toUpperCase(Locale.ROOT));
+            game.getAudioManager().play(appliedTool == ToolMode.SHOVEL
+                    ? AudioCue.SHOVEL : AudioCue.PLANT_FOOD_USE);
             applySnapshot(match.snapshot());
         } catch (MatchRuleException exception) {
             actionLabel.setText(exception.getMessage().toUpperCase(Locale.ROOT));
@@ -547,8 +553,12 @@ public final class CouchIZombieScreen implements Screen,
         syncSeedBanks();
         updateZombieSelection();
         if ("FINISHED".equals(value.status())) {
+            boolean firstOutcome = !finished;
             finished = true;
             MatchRole winner = value.winnerRole();
+            if (firstOutcome) {
+                game.getAudioManager().play(AudioCue.WIN);
+            }
             statusLabel.setText(winner == null
                     ? "MATCH FINISHED" : winner + " PLAYER WINS");
             actionLabel.setText("PRESS LEAVE TO RETURN");
@@ -563,7 +573,10 @@ public final class CouchIZombieScreen implements Screen,
                 .map(MatchSnapshot.BrainState::row)
                 .collect(Collectors.toSet());
         for (Integer row : new ArrayList<>(brainActors.keySet())) {
-            if (!liveRows.contains(row)) brainActors.remove(row).remove();
+            if (!liveRows.contains(row)) {
+                brainActors.remove(row).remove();
+                game.getAudioManager().play(AudioCue.ZOMBIE_BITE);
+            }
         }
         for (Integer row : liveRows) {
             if (brainActors.containsKey(row)) continue;

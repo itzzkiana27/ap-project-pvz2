@@ -2,8 +2,13 @@ package screen;
 
 import com.badlogic.gdx.Game;
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputMultiplexer;
+import com.badlogic.gdx.InputProcessor;
+import com.badlogic.gdx.Screen;
+import com.badlogic.gdx.scenes.scene2d.Stage;
 import controller.App;
 import model.Store;
+import model.config.GameWorld;
 import model.enums.MenuName;
 
 import java.util.ArrayDeque;
@@ -20,10 +25,13 @@ import screen.gameplay.IZombieScreen;
 import screen.gameplay.NetworkIZombieScreen;
 import screen.gameplay.VaseBreakerScreen;
 import screen.gameplay.ZombotanyScreen;
+import service.audio.AudioManager;
+import service.audio.MusicTrack;
 
 public final class PvzGame extends Game {
 
     private App app;
+    private AudioManager audioManager;
     private NetworkEventListener inviteListener;
     private NetworkEventListener matchFoundListener;
 
@@ -40,6 +48,7 @@ public final class PvzGame extends Game {
 
     @Override
     public void create() {
+        audioManager = new AudioManager();
         app = new App();
         System.out.println(app.start().getMessage());
         attachMatchmakingListeners();
@@ -161,6 +170,53 @@ public final class PvzGame extends Game {
         return app;
     }
 
+    public AudioManager getAudioManager() {
+        return audioManager;
+    }
+
+    /**
+     * Keeps music and UI feedback consistent even for screens opened directly
+     * by matchmaking callbacks instead of the normal menu router.
+     */
+    @Override
+    public void setScreen(Screen screen) {
+        super.setScreen(screen);
+        if (audioManager == null || screen == null) {
+            return;
+        }
+        audioManager.playMusic(musicFor(screen));
+        InputProcessor processor = Gdx.input.getInputProcessor();
+        if (processor instanceof Stage stage) {
+            audioManager.attachUiClickSounds(stage);
+        } else if (processor instanceof InputMultiplexer multiplexer) {
+            for (InputProcessor nested : multiplexer.getProcessors()) {
+                if (nested instanceof Stage stage) {
+                    audioManager.attachUiClickSounds(stage);
+                }
+            }
+        }
+    }
+
+    private MusicTrack musicFor(Screen screen) {
+        if (screen instanceof GreenhouseScreen) {
+            return MusicTrack.GREENHOUSE;
+        }
+        if (screen instanceof PlantSelectionScreen) {
+            return MusicTrack.CHOOSE_SEEDS;
+        }
+        if (screen instanceof GameplayScreen) {
+            GameWorld world = Store.getActiveSession() == null
+                    || Store.getActiveSession().getLevel() == null
+                    ? null : Store.getActiveSession().getLevel().getWorld();
+            return MusicTrack.forWorld(world);
+        }
+        if (screen instanceof ScoredGameBoardScreen
+                || "screen.gameplay".equals(screen.getClass().getPackageName())) {
+            return MusicTrack.MINIGAME;
+        }
+        return MusicTrack.MENU;
+    }
+
     private void attachMatchmakingListeners() {
         inviteListener = app.getMatchmakingClient().onInvite(invite ->
                 Gdx.app.postRunnable(() -> setScreen(
@@ -193,6 +249,10 @@ public final class PvzGame extends Game {
         }
         if (app != null) {
             app.shutdown();
+        }
+        if (audioManager != null) {
+            audioManager.dispose();
+            audioManager = null;
         }
         super.dispose();
     }

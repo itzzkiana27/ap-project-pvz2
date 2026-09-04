@@ -47,6 +47,7 @@ import screen.PvzGame;
 import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -201,6 +202,7 @@ public final class BowlingWallnutScreen implements Screen,
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 missionInfo(),
                 this::resumeFromPause,
@@ -363,6 +365,7 @@ public final class BowlingWallnutScreen implements Screen,
             return;
         }
         selectedPacketId = packetId;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         actionLabel.setText(type.getDisplayName().toUpperCase(Locale.ROOT)
                 + " SELECTED — CHOOSE A LAUNCH TILE");
         syncConveyor();
@@ -375,6 +378,7 @@ public final class BowlingWallnutScreen implements Screen,
         }
         selectedPacketId = packetId;
         dragging = true;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         dragGhost = createNutVisual(type, true);
         if (dragGhost != null) {
             interactionLayer.addActor(dragGhost);
@@ -458,6 +462,7 @@ public final class BowlingWallnutScreen implements Screen,
                         + " -l (" + column + ", " + row + ")");
         showResult(result);
         if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
             selectedPacketId = -1;
         }
         syncScene();
@@ -690,6 +695,8 @@ public final class BowlingWallnutScreen implements Screen,
                     Store.getLoggedInUser(), ticks);
             if (!result.getStatus()) {
                 showResult(result);
+            } else {
+                game.getAudioManager().playEventMessages(result.getData());
             }
         }
         syncAccumulator += delta;

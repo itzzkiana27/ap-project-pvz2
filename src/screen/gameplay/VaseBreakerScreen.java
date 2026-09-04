@@ -58,6 +58,7 @@ import screen.PvzGame;
 import screen.Phase2WalletHud;
 import screen.TextureQuality;
 import screen.TravelLogScreen;
+import service.audio.AudioCue;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -274,6 +275,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                 loadTexture(HUD_ROOT + "audio_slider_fill.png"),
                 loadTexture(HUD_ROOT + "audio_slider_knob.png"),
                 skin,
+                game.getAudioManager(),
                 false,
                 vaseBreakerMissionInfo(),
                 this::resumeFromPause,
@@ -731,6 +733,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                 "break vase -l (" + vase.getX() + ", " + vase.getY() + ")");
         showResult(result);
         if (result.getStatus()) {
+            game.getAudioManager().play(AudioCue.VASE_BREAK);
             collectNewPackets();
             Rectangle cell = layout.cellBounds(vase.getY(), vase.getX());
             Actor breakActor = createVaseActor(vase.getContentType(), cell, "break");
@@ -803,6 +806,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
         if (toolMode == ToolMode.SHOVEL) {
             Result<String> result = boardController.pluckPlant(column, row);
             if (result.getStatus()) {
+                game.getAudioManager().play(AudioCue.SHOVEL);
                 toggleTool(ToolMode.NONE);
                 syncScene();
             }
@@ -813,6 +817,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
         if (toolMode == ToolMode.PLANT_FOOD) {
             Result<String> result = boardController.feedPlant(column, row);
             if (result.getStatus()) {
+                game.getAudioManager().play(AudioCue.PLANT_FOOD_USE);
                 spawnPlantFoodEffect(row, column);
                 toggleTool(ToolMode.NONE);
                 syncScene();
@@ -926,6 +931,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
         }
         armedPacketId = packet.getId();
         draggingPlant = true;
+        game.getAudioManager().play(AudioCue.PLANT_SELECT);
         actionLabel.setText(type.name().replace('_', ' ') + " — DRAG TO THE LAWN");
 
         String pamPath = pamPlayer == null ? null
@@ -1015,6 +1021,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                 "plant packet -i " + armedPacketId + " -l (" + column + ", " + row + ")");
         showResult(planted);
         if (planted.getStatus()) {
+            game.getAudioManager().play(AudioCue.PLANT_PLACE);
             armedPacketId = -1;
         }
         syncScene();
@@ -1393,6 +1400,7 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
             var outcome = session.getSimulation().collectSun(
                     entry.getKey().getTileX(), entry.getKey().getTileY());
             if (outcome.isCollected()) {
+                game.getAudioManager().play(AudioCue.SUN_COLLECT);
                 actor.remove();
                 sunPickupActors.remove(entry.getKey());
                 actionLabel.setText(outcome.isExploded()
@@ -1491,6 +1499,8 @@ public final class VaseBreakerScreen implements Screen, BattlefieldSeedBank.Seed
                     Store.getLoggedInUser(), ticks);
             if (!advanced.getStatus()) {
                 actionLabel.setText(advanced.getMessage());
+            } else {
+                game.getAudioManager().playEventMessages(advanced.getData());
             }
         }
         syncAccumulator += delta;
