@@ -196,6 +196,8 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private final Map<PlantFoodPickup, Group> plantFoodPickupActors = new IdentityHashMap<>();
     private float messageSeconds;
     private float tickAccumulator;
+    private float cameraShakeSeconds;
+    private int lastGargantuarStep = -1;
     private boolean outcomeShown;
     private GameOutcome pendingBossOutcome;
     private boolean bossResultDialogueQueued;
@@ -209,6 +211,10 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
     private final Map<String, Double> spawnedEffectForAttackAt = new LinkedHashMap<>();
     private static final Set<PlantType> MINE_TYPES = Set.of(
             PlantType.POTATO_MINE, PlantType.PRIMAL_POTATO_MINE);
+    private static final Set<PlantType> CAMERA_SHAKE_PLANTS = Set.of(
+            PlantType.CHERRY_BOMB, PlantType.POTATO_MINE, PlantType.PRIMAL_POTATO_MINE,
+            PlantType.JALAPENO, PlantType.DOOM_SHROOM, PlantType.GRAPESHOT,
+            PlantType.EXPLODE_O_NUT, PlantType.GRAVE_BUSTER);
     private static final Set<PlantType> MOVING_PROJECTILE_PLANTS = Set.of(
             PlantType.PEASHOOTER, PlantType.REPEATER, PlantType.THREEPEATER,
             PlantType.SNOW_PEA, PlantType.ROTOBAGA, PlantType.PEA_POD,
@@ -3486,6 +3492,9 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
             PlantType.GARLIC, PlantType.EXPLODE_O_NUT);
 
     private void spawnAttackEffect(PlantType type, int row, int column) {
+        if (CAMERA_SHAKE_PLANTS.contains(type)) {
+            cameraShakeSeconds = 0.28f;
+        }
         if (pamPlayer == null) {
             return;
         }
@@ -3560,6 +3569,13 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         GameEngine displayEngine = engine() != null ? engine() : finishedEngine;
 
         if (displayEngine != null) {
+            int step = (int) (displayEngine.getElapsedSeconds() * 1.5);
+            if (!paused && step != lastGargantuarStep && displayEngine.getZombies().stream()
+                    .anyMatch(zombie -> zombie.getType() == ZombieType.GARGANTUAR
+                            && !zombie.isDead() && !zombie.isFrozen() && !zombie.isStunned())) {
+                lastGargantuarStep = step;
+                cameraShakeSeconds = Math.max(cameraShakeSeconds, 0.14f);
+            }
             // Plants may already exist in the model when gameplay opens
             // (for example Save Our Seeds protected plants).
             syncMissingPlantActors(displayEngine);
@@ -3615,7 +3631,20 @@ public final class GameplayScreen implements Screen, BattlefieldSeedBank.SeedDra
         stage.act(paused && !outcomeShown ? 0f : sceneDelta);
         updateHud();
         updatePointerHighlights();
-        stage.draw();
+        drawStageWithShake(delta);
+    }
+
+    private void drawStageWithShake(float delta) {
+        float strength = Math.min(1f, cameraShakeSeconds / 0.28f) * 9f;
+        float x = (float) Math.sin(cameraShakeSeconds * 110f) * strength;
+        float y = (float) Math.cos(cameraShakeSeconds * 87f) * strength;
+        stage.getRoot().moveBy(x, y);
+        try {
+            stage.draw();
+        } finally {
+            stage.getRoot().moveBy(-x, -y);
+        }
+        cameraShakeSeconds = Math.max(0f, cameraShakeSeconds - delta);
     }
 
     @Override

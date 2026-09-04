@@ -3,6 +3,7 @@ package service;
 import model.config.ChapterCatalog;
 import model.config.GameWorld;
 import model.enums.PlantType;
+import model.enums.ZombieType;
 import model.inGame.GameSession;
 import model.level.Level;
 import model.user.User;
@@ -80,6 +81,12 @@ public class GameConclusionService {
 
         userService.updateUser(user);
         return messages;
+    }
+
+    public void onZombieEncountered(User user, ZombieType type, String zombieName) {
+        if (newsService != null) {
+            newsService.zombieEncountered(user, type, zombieName);
+        }
     }
 
     /**

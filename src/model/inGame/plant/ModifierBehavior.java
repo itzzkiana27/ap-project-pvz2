@@ -69,7 +69,7 @@ public class ModifierBehavior extends AbstractTimedBehavior {
             delegate.onDeath(plant, engine);
         }
         if (mode == Mode.TORCHWOOD && plant.getStats().hasFlag("DEATH_EXPLOSION_AOE")) {
-            engine.damageArea(plant.getPosition(), 1, 1, 300, DamageType.FIRE);
+            engine.damageArea(plant.getPosition(), 1, 1, 300, DamageType.FIRE, true);
         }
     }
 

@@ -156,7 +156,7 @@ public final class BonusPlantBehavior extends AbstractTimedBehavior {
 
     private void detonateGrapeshot(Plant plant, GameEngine engine) {
         int damage = boostedDamage(plant, engine);
-        engine.damageArea(plant.getPosition(), 1, 1, damage, DamageType.NORMAL);
+        engine.damageArea(plant.getPosition(), 1, 1, damage, DamageType.NORMAL, true);
         int bounces = 1 + (int) plant.getStats().getSpecial("BOUNCES", 0);
         for (int i = 0; i < GRAPESHOT_GRAPES; i++) {
             int rowOffset = i % 3 - 1;

@@ -1474,10 +1474,18 @@ public class GameEngine implements MowerState {
     }
 
     public int damageArea(Position center, int rowRadius, int columnRadius, int damage, DamageType type) {
+        return damageArea(center, rowRadius, columnRadius, damage, type, false);
+    }
+
+    public int damageArea(Position center, int rowRadius, int columnRadius, int damage,
+                          DamageType type, boolean ashOnKill) {
         int attackId = nextAreaAttackId();
         int hit = 0;
         for (Zombie zombie : getZombiesInArea(center, rowRadius, columnRadius)) {
             zombie.receiveDamage(damage, type, this);
+            if (ashOnKill && zombie.isDead()) {
+                zombie.putState("EXPLOSION_DEATH", true);
+            }
             zombie.markKillerAttackId(attackId);
             if (type == DamageType.FIRE) {
                 zombie.onFireHit(this);
@@ -1491,10 +1499,17 @@ public class GameEngine implements MowerState {
     }
 
     public int damageLane(int row, int damage, DamageType type) {
+        return damageLane(row, damage, type, false);
+    }
+
+    public int damageLane(int row, int damage, DamageType type, boolean ashOnKill) {
         int attackId = nextAreaAttackId();
         int hit = 0;
         for (Zombie zombie : getZombiesInLane(row)) {
             zombie.receiveDamage(damage, type, this);
+            if (ashOnKill && zombie.isDead()) {
+                zombie.putState("EXPLOSION_DEATH", true);
+            }
             zombie.markKillerAttackId(attackId);
             if (type == DamageType.FIRE) {
                 zombie.onFireHit(this);

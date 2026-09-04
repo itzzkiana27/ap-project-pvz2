@@ -103,6 +103,9 @@ public class GameplayController {
         int producedBefore = simulation.getWorld().getProducedSunTotal();
         List<String> simulationEvents = simulation.advance(ticks);
         List<String> messages = new ArrayList<>(simulationEvents);
+        for (Zombie zombie : simulation.getWorld().getZombies()) {
+            recordZombieEncounter(zombie.getType(), zombie.getName());
+        }
         int produced = simulation.getWorld().getProducedSunTotal() - producedBefore;
         if (produced > 0 && events != null && user != null) {
             events.publish(DomainEventType.SUN_PRODUCED, user, produced, Map.of());
@@ -189,9 +192,7 @@ public class GameplayController {
         if (rewardService != null && rewardService.rollGlowing()) {
             zombie.putState("GLOWING", true);
         }
-        if (user != null) {
-            user.getCollection().markZombieAsSeen(definition.getType());
-        }
+        recordZombieEncounter(definition.getType(), definition.getName());
         result.setStatus(true);
         result.setData(zombie);
         result.appendToMessage("spawned " + definition.getName() + " at (" + x + ", " + y + ")");
@@ -216,6 +217,7 @@ public class GameplayController {
             if (death.isCheatKill() || user == null) {
                 continue;
             }
+            recordZombieEncounter(death.getSpec().getType(), death.getSpec().getName());
             if (events != null) {
                 Map<String, String> attributes = new LinkedHashMap<>();
                 attributes.put("tileX", String.valueOf(death.getTileX()));
@@ -241,6 +243,17 @@ public class GameplayController {
 
         world.getPendingDeaths().clear();
         return messages;
+    }
+
+    private void recordZombieEncounter(ZombieType type, String name) {
+        if (user == null) {
+            return;
+        }
+        if (conclusionService == null) {
+            user.getCollection().markZombieAsSeen(type);
+        } else {
+            conclusionService.onZombieEncountered(user, type, name);
+        }
     }
 
     private List<String> resolveOutcome() {

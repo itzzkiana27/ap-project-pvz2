@@ -34,6 +34,9 @@ public final class PamZombieActor extends Actor {
     private static final float ARCADE_CABINET_FRONT_OFFSET = 115f;
     private static final float BARREL_FRONT_OFFSET = 12f;
     private static final float TROGLOBITE_ICE_FRONT_OFFSET = 112f;
+    private static final String ZOMBIE_ASH_PAM =
+            "768/INITIAL/EFFECTS/ZOMBIE_ASH/ZOMBIE_ASH.PAM";
+    private static final String ZOMBIE_ASH_CLIP = "animation";
     private static final String ARCADE_CABINET_PAM =
             "768/FULL/EFFECTS/80S_ARCADE_CABINET/"
                     + "80S_ARCADE_CABINET.PAM";
@@ -283,6 +286,9 @@ public final class PamZombieActor extends Actor {
 
         float centerY =
                 getY() + getHeight() * 0.5f + yOffset;
+        boolean ashDeath = deathAnimationStarted
+                && zombie.getBooleanState("EXPLOSION_DEATH");
+        String pamPath = ashDeath ? ZOMBIE_ASH_PAM : animationInfo.getPath();
 
         // The supplied Snorkel PAM has no dedicated swim/submerge clip. Phase 2
         // still requires the underwater state to be visually distinguishable,
@@ -479,13 +485,13 @@ public final class PamZombieActor extends Actor {
 
         pamPlayer.draw(
                 batch,
-                animationInfo.getPath(),
+                pamPath,
                 currentClip,
                 stateTime,
                 centerX,
                 centerY,
                 shouldLoopCurrentClip(),
-                partsVisibility.isEmpty()
+                ashDeath || partsVisibility.isEmpty()
                         ? null
                         : partsVisibility
         );
@@ -500,13 +506,13 @@ public final class PamZombieActor extends Actor {
                 batch.setColor(1f, 1f, 1f, actorAlpha * 0.52f * strength);
                 pamPlayer.draw(
                         batch,
-                        animationInfo.getPath(),
+                        pamPath,
                         currentClip,
                         stateTime,
                         centerX,
                         centerY,
                         shouldLoopCurrentClip(),
-                        partsVisibility.isEmpty()
+                        ashDeath || partsVisibility.isEmpty()
                                 ? null
                                 : partsVisibility
                 );
@@ -565,7 +571,8 @@ public final class PamZombieActor extends Actor {
             float centerX,
             float centerY
     ) {
-        if (zombie.getType() != ZombieType.ARCADE_ZOMBIE
+        if (zombie.getBooleanState("EXPLOSION_DEATH")
+                || zombie.getType() != ZombieType.ARCADE_ZOMBIE
                 || !zombie.getBooleanState("PUSHING")) {
             return;
         }
@@ -629,7 +636,8 @@ public final class PamZombieActor extends Actor {
             float centerY
     ) {
         ZombieArmorPart ice = zombie.findArmorPart("groundIce");
-        if (zombie.getType() != ZombieType.TROGLOBITE
+        if (zombie.getBooleanState("EXPLOSION_DEATH")
+                || zombie.getType() != ZombieType.TROGLOBITE
                 || ice == null
                 || ice.isBroken()) {
             return;
@@ -652,7 +660,8 @@ public final class PamZombieActor extends Actor {
             float centerY
     ) {
         ZombieArmorPart barrel = zombie.findArmorPart("barrel");
-        if (zombie.getType() != ZombieType.BARREL_ROLLER
+        if (zombie.getBooleanState("EXPLOSION_DEATH")
+                || zombie.getType() != ZombieType.BARREL_ROLLER
                 || barrel == null
                 || barrel.isBroken()) {
             return;
@@ -2103,6 +2112,10 @@ public final class PamZombieActor extends Actor {
             return null;
         }
 
+        if (deathAnimationStarted && zombie.getBooleanState("EXPLOSION_DEATH")) {
+            return ZOMBIE_ASH_CLIP;
+        }
+
         if (!zombie.isDead()
                 && zombie.getType() == ZombieType.PIANIST
                 && hitReactionRemaining > 0f) {
@@ -2268,15 +2281,16 @@ public final class PamZombieActor extends Actor {
             return;
         }
 
-        currentClip = chooseClip();
+        boolean ashDeath = zombie.getBooleanState("EXPLOSION_DEATH");
+        currentClip = ashDeath ? ZOMBIE_ASH_CLIP : chooseClip();
         stateTime = 0f;
 
-        deathUsesDedicatedClip = isDedicatedDeathClip(currentClip);
+        deathUsesDedicatedClip = ashDeath || isDedicatedDeathClip(currentClip);
         float authoredDuration =
                 currentClip == null
                         ? 0f
                         : pamPlayer.clipDurationSeconds(
-                                animationInfo.getPath(),
+                                ashDeath ? ZOMBIE_ASH_PAM : animationInfo.getPath(),
                                 currentClip
                         );
         deathAnimationDuration =
@@ -2287,7 +2301,9 @@ public final class PamZombieActor extends Actor {
         // The PAMs expose their detached head in the one-frame "particles"
         // clip. Launch that authored part once, alongside (not instead of) the
         // zombie's real die animation.
-        spawnDetachedDeathHead();
+        if (!ashDeath) {
+            spawnDetachedDeathHead();
+        }
     }
 
     private boolean isDedicatedDeathClip(String clip) {

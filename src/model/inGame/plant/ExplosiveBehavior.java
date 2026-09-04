@@ -69,7 +69,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
                 engine.clearIce(plant.getPosition(), radius);
                 if (plant.getStats().hasFlag("EXPLODE_ON_FINISH")) {
                     engine.damageArea(plant.getPosition(), 1, 1,
-                            plant.getStats().getDamage(), DamageType.FIRE);
+                            plant.getStats().getDamage(), DamageType.FIRE, true);
                     engine.recordEvent("Hot Potato exploded after melting ice.");
                 }
                 plant.expire(engine);
@@ -114,7 +114,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
         if (target != null) {
             int radius = mode == Mode.PRIMAL_MINE ? 1 : 0;
             engine.damageArea(plant.getPosition(), radius, radius,
-                    boostedDamage(plant, engine), DamageType.NORMAL);
+                    boostedDamage(plant, engine), DamageType.NORMAL, true);
             plant.expire(engine);
         }
     }
@@ -180,7 +180,8 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
         }
         engine.getGameMap().clearObstacle(plant.getPosition());
         if (plant.getStats().hasFlag("EXPLODE_ON_FINISH")) {
-            engine.damageArea(plant.getPosition(), 1, 1, plant.getStats().getDamage(), DamageType.NORMAL);
+            engine.damageArea(plant.getPosition(), 1, 1,
+                    plant.getStats().getDamage(), DamageType.NORMAL, true);
         }
         plant.expire(engine);
     }
@@ -202,14 +203,18 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
     private void detonateInstantExplosive(Plant plant, GameEngine engine) {
         switch (mode) {
             case CHERRY -> engine.damageArea(
-                    plant.getPosition(), 1, 1, plant.getStats().getDamage(), DamageType.NORMAL);
+                    plant.getPosition(), 1, 1, plant.getStats().getDamage(), DamageType.NORMAL, true);
             case JALAPENO -> {
-                engine.damageLane(plant.getPosition().getRow(), plant.getStats().getDamage(), DamageType.FIRE);
+                engine.damageLane(plant.getPosition().getRow(),
+                        plant.getStats().getDamage(), DamageType.FIRE, true);
                 engine.clearIceInLane(plant.getPosition().getRow());
             }
             case DOOM -> {
                 for (Zombie zombie : new ArrayList<>(engine.getZombies())) {
                     zombie.receiveDamage(plant.getStats().getDamage(), DamageType.NORMAL, engine);
+                    if (zombie.isDead()) {
+                        zombie.putState("EXPLOSION_DEATH", true);
+                    }
                 }
                 engine.getGameMap().setObstacle(plant.getPosition(), ObstacleType.CRATER);
             }

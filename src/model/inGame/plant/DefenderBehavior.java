@@ -79,7 +79,7 @@ public class DefenderBehavior implements PlantBehavior {
         plant.putState("EXPLODE_O_NUT_DETONATED", true);
         plant.markAttacked();
         engine.damageArea(plant.getPosition(), 1, 1,
-                plant.getStats().getDamage(), DamageType.NORMAL);
+                plant.getStats().getDamage(), DamageType.NORMAL, true);
     }
 
     @Override

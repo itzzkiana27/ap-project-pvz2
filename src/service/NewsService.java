@@ -2,6 +2,7 @@ package service;
 
 import model.News;
 import model.enums.NewsType;
+import model.enums.ZombieType;
 import model.user.User;
 
 /**
@@ -28,7 +29,12 @@ public class NewsService {
     }
 
     /** Created only once a zombie has actually been encountered. */
-    public News zombieEncountered(User user, String zombieName) {
+    public News zombieEncountered(User user, ZombieType type, String zombieName) {
+        if (user == null || type == null
+                || user.getCollection().getSeenZombies().contains(type)) {
+            return null;
+        }
+        user.getCollection().markZombieAsSeen(type);
         return add(user, new News(
                 "New zombie discovered",
                 "You encountered the zombie " + zombieName + ".",
