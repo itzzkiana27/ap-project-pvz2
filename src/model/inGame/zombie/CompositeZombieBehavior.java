@@ -50,9 +50,24 @@ public final class CompositeZombieBehavior {
         } else {
             zombie.putState("EATING", false);
         }
-        for (ZombieSpecialAbility ability : abilities) {
-            ability.tickAfterMovement(zombie, engine, deltaSeconds);
+
+        removeIfEscapedRight(zombie, engine);
+        if (!zombie.isDead()) {
+            for (ZombieSpecialAbility ability : abilities) {
+                ability.tickAfterMovement(zombie, engine, deltaSeconds);
+            }
         }
+    }
+
+    private void removeIfEscapedRight(Zombie zombie, GameEngine engine) {
+        if (zombie.isDead()
+                || zombie.getDirection() <= 0
+                || zombie.getX() < engine.getGameMap().getColumns()) {
+            return;
+        }
+        zombie.putState("ESCAPED_MAP", true);
+        zombie.takeDamage(Integer.MAX_VALUE, DamageType.TRUE);
+        engine.recordEvent(zombie.getName() + " left the battlefield and was removed.");
     }
 
     public void onDamaged(Zombie zombie, GameEngine engine, int damage, DamageType type) {

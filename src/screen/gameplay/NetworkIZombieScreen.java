@@ -35,6 +35,7 @@ import model.enums.PlantType;
 import model.enums.ZombieType;
 import model.inGame.plant.PlantDefinition;
 import model.inGame.plant.PlantRegistry;
+import model.utility.TravelLogPage;
 import network.client.NetworkEventListener;
 import network.client.NetworkMatchClient;
 import network.protocol.match.MatchReaction;
@@ -42,13 +43,16 @@ import network.protocol.match.MatchSnapshot;
 import network.protocol.match.ReactionType;
 import network.protocol.matchmaking.MatchAssignment;
 import network.protocol.matchmaking.MatchRole;
-import pvz.skin.PvzSkin;
 import pvz.libpvz.pam.PamPlayer;
 import pvz.libpvz.textures.TextureBank;
+import pvz.skin.PvzSkin;
+import screen.NetworkScreen;
 import screen.PamAssetQuality;
 import screen.PvzGame;
-import screen.NetworkScreen;
 import screen.TextureQuality;
+import screen.TravelLogScreen;
+import server.match.MatchRuleException;
+import server.match.NetworkIZombieMatch;
 import service.audio.AudioCue;
 
 import java.util.ArrayList;
@@ -59,6 +63,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.stream.Collectors;
 
@@ -97,11 +102,15 @@ public final class NetworkIZombieScreen implements Screen,
             "768/FULL/EFFECTS/DARK_WIZARD_SHEEPENING/DARK_WIZARD_SHEEPENING.PAM";
     private static final String WIZARD_LIGHTNING_PAM =
             "768/FULL/EFFECTS/DARK_WIZARD_LIGHTNINGBOLT/DARK_WIZARD_LIGHTNINGBOLT.PAM";
+    private static final String COUCH_PLANT_PLAYER = "COUCH_MOUSE_PLANTS";
+    private static final String COUCH_ZOMBIE_PLAYER = "COUCH_KEYBOARD_ZOMBIES";
 
     private final PvzGame game;
     private final App app;
     private final MatchAssignment assignment;
     private final NetworkMatchClient network;
+    private final NetworkIZombieMatch couchMatch;
+    private final boolean couchMode;
     private final Map<String, Texture> textures = new LinkedHashMap<>();
     private final Map<Long, ProjectileVisualActor> projectileActors = new HashMap<>();
     private final Map<Long, ProjectileMotion> projectileMotions = new HashMap<>();
@@ -168,6 +177,7 @@ public final class NetworkIZombieScreen implements Screen,
     private Label outcomeTitle;
     private Label outcomeSubtitle;
     private String selectedUnit;
+    private MatchRole selectedRole;
     private ToolMode toolMode = ToolMode.NONE;
     private Image dragGhost;
     private MatchSnapshot snapshot;
@@ -179,6 +189,13 @@ public final class NetworkIZombieScreen implements Screen,
     private boolean outcomePresented;
     private boolean finished;
     private boolean disposed;
+    private float couchTickAccumulator;
+    private List<String> couchZombieTypes = List.of();
+    private int couchZombieTypeIndex;
+    private int couchZombieRow = 2;
+    private int couchZombieColumn = 8;
+    private Image couchZombieCursor;
+    private Label couchZombieSelectionLabel;
     private NetworkEventListener stateListener;
     private NetworkEventListener endedListener;
     private NetworkEventListener reactionListener;
@@ -195,6 +212,33 @@ public final class NetworkIZombieScreen implements Screen,
         this.app = app;
         this.assignment = assignment;
         network = app.getNetworkMatchClient();
+        couchMatch = null;
+        couchMode = false;
+        selectedRole = assignment.role();
+    }
+
+    static NetworkIZombieScreen couch(PvzGame game, App app, int level) {
+        if (game == null || app == null || level < 1 || level > 3) {
+            throw new IllegalArgumentException(
+                    "Couch I, Zombie requires a level from 1 to 3.");
+        }
+        return new NetworkIZombieScreen(game, app, level);
+    }
+
+    private NetworkIZombieScreen(PvzGame game, App app, int level) {
+        this.game = game;
+        this.app = app;
+        assignment = new MatchAssignment(
+                "couch-level-" + level,
+                "SAME DEVICE",
+                MatchRole.PLANTS,
+                level
+        );
+        network = null;
+        couchMatch = new NetworkIZombieMatch(
+                assignment.matchId(), COUCH_PLANT_PLAYER, COUCH_ZOMBIE_PLAYER, level);
+        couchMode = true;
+        selectedRole = MatchRole.PLANTS;
     }
 
     @Override
@@ -205,18 +249,28 @@ public final class NetworkIZombieScreen implements Screen,
         initializePam();
         renderWorld = new NetworkMatchRenderWorld();
         whiteTexture = makeWhiteTexture();
+        if (couchMode) {
+            couchMatch.join(COUCH_PLANT_PLAYER);
+            snapshot = couchMatch.join(COUCH_ZOMBIE_PLAYER);
+            couchZombieTypes = new ArrayList<>(snapshot.zombiePrices().keySet());
+            couchZombieColumn = Math.max(snapshot.redLineColumn(), 8);
+        }
         buildScene();
-        attachListeners();
         Gdx.input.setInputProcessor(stage);
-        network.join(assignment.matchId()).whenComplete((joined, failure) -> post(() -> {
-            if (failure != null) {
-                statusLabel.setText("COULD NOT JOIN MATCH");
-                actionLabel.setText(message(failure));
-                finished = true;
-            } else {
-                applySnapshot(joined);
-            }
-        }));
+        if (couchMode) {
+            applySnapshot(snapshot);
+        } else {
+            attachListeners();
+            network.join(assignment.matchId()).whenComplete((joined, failure) -> post(() -> {
+                if (failure != null) {
+                    statusLabel.setText("COULD NOT JOIN MATCH");
+                    actionLabel.setText(message(failure));
+                    finished = true;
+                } else {
+                    applySnapshot(joined);
+                }
+            }));
+        }
     }
 
     private void buildScene() {
@@ -293,6 +347,12 @@ public final class NetworkIZombieScreen implements Screen,
         line.setColor(1f, .10f, .12f, .96f);
         line.setBounds(firstLegal.x - 2f, board.y, 5f, board.height);
         grid.addActor(line);
+        if (couchMode) {
+            couchZombieCursor = new Image(whiteTexture);
+            couchZombieCursor.setColor(1f, .25f, 1f, .30f);
+            couchZombieCursor.setTouchable(Touchable.disabled);
+            grid.addActor(couchZombieCursor);
+        }
         return grid;
     }
 
@@ -300,13 +360,19 @@ public final class NetworkIZombieScreen implements Screen,
         Group hud = fullScreenGroup();
         hud.setTouchable(Touchable.childrenOnly);
 
-        Label title = label("I, ZOMBIE - ONLINE - LEVEL "
+        Label title = label("I, ZOMBIE - " + (couchMode ? "COUCH PLAY" : "ONLINE")
+                + " - LEVEL "
                 + assignment.levelNumber(), Color.WHITE, 365f, 681f, 530f, 30f);
         hud.addActor(title);
-        roleLabel = label("ROLE: " + assignment.role().name(), roleColor(),
+        roleLabel = label(couchMode
+                        ? "MOUSE: PLANTS     KEYBOARD: ZOMBIES"
+                        : "ROLE: " + assignment.role().name(),
+                roleColor(),
                 360f, 650f, 350f, 28f);
         hud.addActor(roleLabel);
-        Label opponent = label("VS  " + assignment.opponentUsername(), GOLD,
+        Label opponent = label(couchMode
+                        ? "BOTH SIDES SHARE THIS BOARD"
+                        : "VS  " + assignment.opponentUsername(), GOLD,
                 705f, 650f, 300f, 28f);
         hud.addActor(opponent);
         timeLabel = label("TIME  120s", Color.WHITE, 1080f, 681f, 160f, 28f);
@@ -322,13 +388,13 @@ public final class NetworkIZombieScreen implements Screen,
         Image sunBack = new Image(whiteTexture);
         sunBack.setColor(.02f, .03f, .025f, .58f);
         sunBack.setTouchable(Touchable.disabled);
-        sunBack.setBounds(62f, 662f, 74f, 36f);
+        sunBack.setBounds(62f, 662f, couchMode ? 174f : 74f, 36f);
         hud.addActor(sunBack);
 
         sunLabel = new Label("--", skin, "medium_outline");
         sunLabel.setAlignment(Align.center);
         sunLabel.setTouchable(Touchable.disabled);
-        sunLabel.setBounds(62f, 663f, 74f, 34f);
+        sunLabel.setBounds(62f, 663f, couchMode ? 174f : 74f, 34f);
         hud.addActor(sunLabel);
         brainLabel = label("BRAINS  0/5", ZOMBIE_PURPLE,
                 910f, 650f, 180f, 28f);
@@ -340,10 +406,15 @@ public final class NetworkIZombieScreen implements Screen,
                 340f, 5f, 660f, 28f);
         hud.addActor(actionLabel);
 
-        hud.addActor(buildCommunicationControl());
+        if (!couchMode) {
+            hud.addActor(buildCommunicationControl());
+        }
 
-        if (assignment.role() == MatchRole.PLANTS) {
+        if (controlsRole(MatchRole.PLANTS)) {
             hud.addActor(buildPlantToolsHud());
+        }
+        if (couchMode) {
+            hud.addActor(buildCouchKeyboardPanel());
         }
 
         TextButton leave = new TextButton("LEAVE", skin, "purple");
@@ -356,6 +427,32 @@ public final class NetworkIZombieScreen implements Screen,
         });
         hud.addActor(leave);
         return hud;
+    }
+
+    private Table buildCouchKeyboardPanel() {
+        Table keyboard = new Table();
+        keyboard.setBackground(
+                skin.getDrawable("image_ui_dialog_asset_inner_bkgd_10"));
+        keyboard.setBounds(935f, 390f, 325f, 210f);
+        keyboard.pad(10f);
+
+        Label heading = new Label("ZOMBIE KEYBOARD", skin, "medium_outline");
+        heading.setColor(ZOMBIE_PURPLE);
+        keyboard.add(heading).width(300f).row();
+
+        Label instructions = new Label(
+                "1-9: zombie type\nArrow keys: target tile\nSPACE: deploy",
+                skin
+        );
+        instructions.setAlignment(Align.center);
+        keyboard.add(instructions).width(300f).height(82f).row();
+
+        couchZombieSelectionLabel = new Label("", skin, "medium_outline");
+        couchZombieSelectionLabel.setColor(GOLD);
+        couchZombieSelectionLabel.setAlignment(Align.center);
+        couchZombieSelectionLabel.setWrap(true);
+        keyboard.add(couchZombieSelectionLabel).width(300f).height(62f);
+        return keyboard;
     }
 
     private Group buildNetworkOutcomeOverlay() {
@@ -395,7 +492,11 @@ public final class NetworkIZombieScreen implements Screen,
         outcomeSubtitle.setTouchable(Touchable.disabled);
         overlay.addActor(outcomeSubtitle);
 
-        TextButton back = new TextButton("BACK TO NETWORK", skin, "purple");
+        TextButton back = new TextButton(
+                couchMode ? "BACK TO TRAVEL LOG" : "BACK TO NETWORK",
+                skin,
+                "purple"
+        );
         back.setBounds(515f, 177f, 250f, 58f);
         back.addListener(new ChangeListener() {
             @Override
@@ -414,9 +515,12 @@ public final class NetworkIZombieScreen implements Screen,
         }
         outcomePresented = true;
         boolean won = value.winnerRole() == assignment.role();
-        game.getAudioManager().play(won ? AudioCue.WIN : AudioCue.LOSS);
-        outcomeTitle.setText(won ? "NETWORK VICTORY!" : "NETWORK DEFEAT");
-        outcomeTitle.setColor(won
+        game.getAudioManager().play(couchMode || won ? AudioCue.WIN : AudioCue.LOSS);
+        outcomeTitle.setText(couchMode
+                ? (value.winnerRole() == null
+                ? "MATCH COMPLETE" : value.winnerRole() + " WIN!")
+                : (won ? "NETWORK VICTORY!" : "NETWORK DEFEAT"));
+        outcomeTitle.setColor(couchMode || won
                 ? new Color(1f, .91f, .22f, 1f)
                 : new Color(1f, .42f, .32f, 1f));
 
@@ -432,21 +536,29 @@ public final class NetworkIZombieScreen implements Screen,
         } else {
             reason = "MATCH COMPLETE";
         }
-        String perspective = won
-                ? "YOU WON AS " + assignment.role().name()
-                : assignment.opponentUsername().toUpperCase(Locale.ROOT)
-                        + " WON AS " + (value.winnerRole() == null
-                        ? "OPPONENT" : value.winnerRole().name());
+        String perspective;
+        if (couchMode) {
+            perspective = value.winnerRole() == null
+                    ? "COUCH MATCH COMPLETE"
+                    : value.winnerRole().name() + " PLAYER WON";
+        } else {
+            perspective = won
+                    ? "YOU WON AS " + assignment.role().name()
+                    : assignment.opponentUsername().toUpperCase(Locale.ROOT)
+                            + " WON AS " + (value.winnerRole() == null
+                            ? "OPPONENT" : value.winnerRole().name());
+        }
         outcomeSubtitle.setText(
                 perspective + "\n" + reason + "\nLEVEL " + assignment.levelNumber());
 
-        Texture iconTexture = loadTexture(won
+        Texture iconTexture = loadTexture(couchMode || won
                 ? HUD_ROOT + "result_win.png"
                 : HUD_ROOT + "progress_head.png");
         if (iconTexture != null) {
             outcomeIcon.setDrawable(new TextureRegionDrawable(iconTexture));
         }
-        outcomeIcon.setColor(won ? Color.WHITE : new Color(1f, .78f, .78f, 1f));
+        outcomeIcon.setColor(couchMode || won
+                ? Color.WHITE : new Color(1f, .78f, .78f, 1f));
 
         if (reactionMenu != null) reactionMenu.setVisible(false);
         outcomeOverlay.clearActions();
@@ -680,7 +792,7 @@ public final class NetworkIZombieScreen implements Screen,
             return new PlacementValidation(false, "DROP ON THE LAWN");
         }
 
-        if (assignment.role() == MatchRole.PLANTS) {
+        if (actingRole() == MatchRole.PLANTS) {
             PlantType type = parsePlant(selectedUnit);
             if (type == null || !snapshot.plantPrices().containsKey(type.name())) {
                 return new PlacementValidation(false, "THAT PLANT IS NOT AVAILABLE");
@@ -752,7 +864,7 @@ public final class NetworkIZombieScreen implements Screen,
      * request to the server.
      */
     private void updateToolTargetHover() {
-        if (assignment.role() != MatchRole.PLANTS || toolMode == ToolMode.NONE
+        if (!controlsRole(MatchRole.PLANTS) || toolMode == ToolMode.NONE
                 || !canAct() || stage == null) {
             hideToolTargetHover();
             return;
@@ -887,7 +999,7 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private void refreshToolHud() {
-        if (assignment.role() != MatchRole.PLANTS) {
+        if (!controlsRole(MatchRole.PLANTS)) {
             return;
         }
         int plantFood = snapshot == null ? 0 : Math.max(0, snapshot.plantFood());
@@ -982,7 +1094,7 @@ public final class NetworkIZombieScreen implements Screen,
 
     private void buildRoleSeedBank() {
         if (snapshot == null) return;
-        if (assignment.role() == MatchRole.PLANTS) {
+        if (controlsRole(MatchRole.PLANTS)) {
             List<PlantDefinition> definitions = snapshot.plantPrices().keySet().stream()
                     .map(this::parsePlant)
                     .filter(java.util.Objects::nonNull)
@@ -995,11 +1107,15 @@ public final class NetworkIZombieScreen implements Screen,
                     type -> loadTexture(PlantIconCatalog.assetPath(type)),
                     definitions, this);
             stage.addActor(plantSeedBank.actor());
-        } else {
+        }
+        if (controlsRole(MatchRole.ZOMBIES)) {
             zombieSeedBank = new BattlefieldZombieSeedBank(
                     whiteTexture, loadTexture("ui/collection/ready.png"),
                     loadTexture("ui/collection/selected.png"), skin,
                     type -> loadTexture(zombieIconAsset(type)), this);
+            if (couchMode) {
+                zombieSeedBank.actor().setPosition(1162f, 278f);
+            }
             stage.addActor(zombieSeedBank.actor());
         }
         syncRoleSeedBank();
@@ -1017,7 +1133,9 @@ public final class NetworkIZombieScreen implements Screen,
                 ZombieType type = ZombieType.fromToken(key);
                 if (type != null) prices.put(type, value);
             });
-            zombieSeedBank.sync(prices, snapshot.zombieSun(), parseZombie(selectedUnit));
+            ZombieType selectedZombie = selectedRole == MatchRole.ZOMBIES
+                    ? parseZombie(selectedUnit) : null;
+            zombieSeedBank.sync(prices, snapshot.zombieSun(), selectedZombie);
         }
     }
 
@@ -1046,9 +1164,9 @@ public final class NetworkIZombieScreen implements Screen,
         }
 
         String unitToken = selectedUnit;
-        var request = assignment.role() == MatchRole.PLANTS
-                ? network.placePlant(assignment.matchId(), unitToken, column, row)
-                : network.placeZombie(assignment.matchId(), unitToken, column, row);
+        MatchRole role = actingRole();
+        CompletableFuture<MatchSnapshot> request = submitUnit(
+                role, unitToken, column, row);
         request.whenComplete((updated, failure) -> post(() -> {
             if (failure != null) {
                 rejectPlacement(row, column, message(failure).toUpperCase(Locale.ROOT));
@@ -1081,6 +1199,7 @@ public final class NetworkIZombieScreen implements Screen,
                     return;
                 }
                 toolMode = toolMode == mode ? ToolMode.NONE : mode;
+                selectedRole = MatchRole.PLANTS;
                 selectedUnit = null;
                 removeDragGhost();
                 updateToolButtonState();
@@ -1114,9 +1233,8 @@ public final class NetworkIZombieScreen implements Screen,
         }
 
         ToolMode appliedTool = toolMode;
-        var request = toolMode == ToolMode.SHOVEL
-                ? network.shovelPlant(assignment.matchId(), column, row)
-                : network.usePlantFood(assignment.matchId(), column, row);
+        CompletableFuture<MatchSnapshot> request = submitToolAction(
+                toolMode, column, row);
         request.whenComplete((updated, failure) -> post(() -> {
             if (failure != null) {
                 rejectPlacement(row, column, message(failure).toUpperCase(Locale.ROOT));
@@ -1135,7 +1253,7 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     @Override public boolean onDragStart(PlantType type) {
-        if (!canAct() || assignment.role() != MatchRole.PLANTS) return false;
+        if (!canAct() || !controlsRole(MatchRole.PLANTS)) return false;
         int cost = snapshot.plantPrices().getOrDefault(type.name(), Integer.MAX_VALUE);
         if (snapshot.plantSun() < cost) {
             actionLabel.setColor(new Color(1f, .35f, .24f, 1f));
@@ -1143,6 +1261,7 @@ public final class NetworkIZombieScreen implements Screen,
             return false;
         }
         clearToolSelection();
+        selectedRole = MatchRole.PLANTS;
         selectedUnit = type.name();
         game.getAudioManager().play(AudioCue.PLANT_SELECT);
         createDragGhost(PlantIconCatalog.assetPath(type));
@@ -1158,8 +1277,9 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     @Override public void select(ZombieType type) {
-        if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return;
+        if (!canAct() || !controlsRole(MatchRole.ZOMBIES)) return;
         clearToolSelection();
+        selectedRole = MatchRole.ZOMBIES;
         selectedUnit = type.name();
         game.getAudioManager().play(AudioCue.PLANT_SELECT);
         actionLabel.setText("SELECTED " + readable(type.name()) + " - CHOOSE A TILE");
@@ -1167,8 +1287,9 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     @Override public boolean dragStart(ZombieType type) {
-        if (!canAct() || assignment.role() != MatchRole.ZOMBIES) return false;
+        if (!canAct() || !controlsRole(MatchRole.ZOMBIES)) return false;
         clearToolSelection();
+        selectedRole = MatchRole.ZOMBIES;
         selectedUnit = type.name();
         game.getAudioManager().play(AudioCue.PLANT_SELECT);
         createDragGhost(zombieIconAsset(type));
@@ -1185,6 +1306,115 @@ public final class NetworkIZombieScreen implements Screen,
 
     private boolean canAct() {
         return !finished && snapshot != null && "RUNNING".equals(snapshot.status());
+    }
+
+    private void handleCouchKeyboard() {
+        if (!couchMode || !canAct() || couchZombieTypes.isEmpty()) return;
+
+        for (int index = 0; index < Math.min(9, couchZombieTypes.size()); index++) {
+            if (Gdx.input.isKeyJustPressed(Input.Keys.NUM_1 + index)) {
+                couchZombieTypeIndex = index;
+                selectedRole = MatchRole.ZOMBIES;
+                selectedUnit = couchZombieTypes.get(index);
+                clearToolSelection();
+                game.getAudioManager().play(AudioCue.PLANT_SELECT);
+            }
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.UP)) {
+            couchZombieRow = Math.max(0, couchZombieRow - 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.DOWN)) {
+            couchZombieRow = Math.min(BattlefieldLayout.ROWS - 1, couchZombieRow + 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.LEFT)) {
+            couchZombieColumn = Math.max(
+                    snapshot.redLineColumn(), couchZombieColumn - 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.RIGHT)) {
+            couchZombieColumn = Math.min(
+                    BattlefieldLayout.COLUMNS - 1, couchZombieColumn + 1);
+        }
+        if (Gdx.input.isKeyJustPressed(Input.Keys.SPACE)) {
+            clearToolSelection();
+            selectedRole = MatchRole.ZOMBIES;
+            selectedUnit = couchZombieTypes.get(couchZombieTypeIndex);
+            Rectangle cell = layout.cellBounds(couchZombieRow, couchZombieColumn);
+            handleBoardClick(
+                    cell.x + cell.width * .5f,
+                    cell.y + cell.height * .5f
+            );
+        }
+        updateCouchZombieSelection();
+    }
+
+    private void updateCouchZombieSelection() {
+        if (!couchMode || couchZombieTypes.isEmpty()) return;
+        String type = couchZombieTypes.get(couchZombieTypeIndex);
+        int price = snapshot.zombiePrices().getOrDefault(type, 0);
+        if (couchZombieSelectionLabel != null) {
+            couchZombieSelectionLabel.setText((couchZombieTypeIndex + 1) + ": "
+                    + readable(type) + "  " + price
+                    + "\nROW " + (couchZombieRow + 1)
+                    + "  COLUMN " + (couchZombieColumn + 1));
+        }
+        if (couchZombieCursor != null) {
+            Rectangle cell = layout.cellBounds(couchZombieRow, couchZombieColumn);
+            couchZombieCursor.setBounds(cell.x + 3f, cell.y + 3f,
+                    cell.width - 6f, cell.height - 6f);
+        }
+    }
+
+    private boolean controlsRole(MatchRole role) {
+        return couchMode || assignment.role() == role;
+    }
+
+    private MatchRole actingRole() {
+        return selectedRole == null ? assignment.role() : selectedRole;
+    }
+
+    private CompletableFuture<MatchSnapshot> submitUnit(
+            MatchRole role,
+            String unitToken,
+            int column,
+            int row
+    ) {
+        if (!couchMode) {
+            return role == MatchRole.PLANTS
+                    ? network.placePlant(assignment.matchId(), unitToken, column, row)
+                    : network.placeZombie(assignment.matchId(), unitToken, column, row);
+        }
+        try {
+            if (role == MatchRole.PLANTS) {
+                couchMatch.placePlant(COUCH_PLANT_PLAYER, unitToken, column, row);
+            } else {
+                couchMatch.placeZombie(COUCH_ZOMBIE_PLAYER, unitToken, column, row);
+            }
+            return CompletableFuture.completedFuture(couchMatch.snapshot());
+        } catch (MatchRuleException exception) {
+            return CompletableFuture.failedFuture(exception);
+        }
+    }
+
+    private CompletableFuture<MatchSnapshot> submitToolAction(
+            ToolMode mode,
+            int column,
+            int row
+    ) {
+        if (!couchMode) {
+            return mode == ToolMode.SHOVEL
+                    ? network.shovelPlant(assignment.matchId(), column, row)
+                    : network.usePlantFood(assignment.matchId(), column, row);
+        }
+        try {
+            if (mode == ToolMode.SHOVEL) {
+                couchMatch.shovelPlant(COUCH_PLANT_PLAYER, column, row);
+            } else {
+                couchMatch.usePlantFood(COUCH_PLANT_PLAYER, column, row);
+            }
+            return CompletableFuture.completedFuture(couchMatch.snapshot());
+        } catch (MatchRuleException exception) {
+            return CompletableFuture.failedFuture(exception);
+        }
     }
 
     private void createDragGhost(String asset) {
@@ -1482,9 +1712,13 @@ public final class NetworkIZombieScreen implements Screen,
         snapshotReceivedNanos = System.nanoTime();
         if (!paletteBuilt) rebuildPalette();
         timeLabel.setText("TIME  " + value.remainingSeconds() + "s");
-        int sun = assignment.role() == MatchRole.PLANTS
-                ? value.plantSun() : value.zombieSun();
-        sunLabel.setText(Integer.toString(sun));
+        if (couchMode) {
+            sunLabel.setText("P " + value.plantSun() + "   Z " + value.zombieSun());
+        } else {
+            int sun = assignment.role() == MatchRole.PLANTS
+                    ? value.plantSun() : value.zombieSun();
+            sunLabel.setText(Integer.toString(sun));
+        }
         syncRoleSeedBank();
         refreshToolHud();
         long eaten = value.brains().stream().filter(MatchSnapshot.BrainState::eaten).count();
@@ -1498,7 +1732,9 @@ public final class NetworkIZombieScreen implements Screen,
         if ("RUNNING".equals(value.status()) && !matchReadyAnnounced) {
             matchReadyAnnounced = true;
             actionLabel.setColor(GOLD);
-            actionLabel.setText(assignment.role() == MatchRole.PLANTS
+            actionLabel.setText(couchMode
+                    ? "PLANTS: MOUSE     ZOMBIES: KEYBOARD OR RIGHT BANK"
+                    : assignment.role() == MatchRole.PLANTS
                     ? "SELECT A PLANT OR TOOL"
                     : "SELECT A ZOMBIE");
         }
@@ -1517,14 +1753,22 @@ public final class NetworkIZombieScreen implements Screen,
         }
         syncProjectiles(value);
         syncProjectileImpacts(value);
+        updateCouchZombieSelection();
         if ("FINISHED".equals(value.status())) {
             finished = true;
             selectedUnit = null;
             clearToolSelection();
-            actionLabel.setColor(value.winnerRole() == assignment.role()
-                    ? PLANT_GREEN : new Color(1f, .35f, .24f, 1f));
-            actionLabel.setText(value.winnerRole() == assignment.role()
-                    ? "YOU WON" : "YOU LOST");
+            if (couchMode) {
+                actionLabel.setColor(GOLD);
+                actionLabel.setText(value.winnerRole() == null
+                        ? "MATCH COMPLETE"
+                        : value.winnerRole() + " PLAYER WINS");
+            } else {
+                actionLabel.setColor(value.winnerRole() == assignment.role()
+                        ? PLANT_GREEN : new Color(1f, .35f, .24f, 1f));
+                actionLabel.setText(value.winnerRole() == assignment.role()
+                        ? "YOU WON" : "YOU LOST");
+            }
             showNetworkOutcome(value);
         }
     }
@@ -2138,12 +2382,18 @@ public final class NetworkIZombieScreen implements Screen,
 
     private String outcomeText(MatchSnapshot value) {
         if (value.winnerRole() == null) return "MATCH FINISHED";
+        if (couchMode) return value.winnerRole() + " PLAYER WINS";
         return value.winnerRole() == assignment.role()
                 ? "VICTORY - " + value.winnerRole() + " WON"
                 : "DEFEAT - " + value.winnerRole() + " WON";
     }
 
     private void exitMatch() {
+        if (couchMode) {
+            game.setScreen(new TravelLogScreen(game, app, TravelLogPage.MINIGAME));
+            dispose();
+            return;
+        }
         if (!finished) {
             network.leave(assignment.matchId()).exceptionally(ignored -> null);
         }
@@ -2211,6 +2461,7 @@ public final class NetworkIZombieScreen implements Screen,
     }
 
     private Color roleColor() {
+        if (couchMode) return GOLD;
         return assignment.role() == MatchRole.PLANTS ? PLANT_GREEN : ZOMBIE_PURPLE;
     }
 
@@ -2344,6 +2595,7 @@ public final class NetworkIZombieScreen implements Screen,
     private enum ToolMode { NONE, SHOVEL, PLANT_FOOD }
 
     private void detachListeners() {
+        if (couchMode || network == null) return;
         if (stateListener != null) {
             network.removeStateListener(stateListener);
             stateListener = null;
@@ -2360,7 +2612,24 @@ public final class NetworkIZombieScreen implements Screen,
 
     @Override
     public void render(float delta) {
-        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) exitMatch();
+        if (Gdx.input.isKeyJustPressed(Input.Keys.ESCAPE)) {
+            exitMatch();
+            return;
+        }
+        if (couchMode) {
+            handleCouchKeyboard();
+            if (!finished) {
+                couchTickAccumulator += Math.min(delta, .25f);
+                boolean advanced = false;
+                while (couchTickAccumulator >= NETWORK_TICK_SECONDS
+                        && !couchMatch.isFinished()) {
+                    couchTickAccumulator -= NETWORK_TICK_SECONDS;
+                    couchMatch.advanceOneTick();
+                    advanced = true;
+                }
+                if (advanced) applySnapshot(couchMatch.snapshot());
+            }
+        }
         Gdx.gl.glClearColor(0f, 0f, 0f, 1f);
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
 

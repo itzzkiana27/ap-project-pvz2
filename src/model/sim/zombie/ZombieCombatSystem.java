@@ -43,6 +43,7 @@ public class ZombieCombatSystem implements SimulationSystem {
                 continue;
             }
             step(context, world, zombie);
+            removeIfEscapedRight(context, world, zombie);
             if (!world.isRunning()) {
                 return;
             }
@@ -74,9 +75,23 @@ public class ZombieCombatSystem implements SimulationSystem {
 
         if (zombie.getDirection() < 0 && zombie.getX() <= LANE_END_X) {
             reachEndOfLane(context, world, zombie);
-        } else if (zombie.getDirection() > 0 && zombie.getX() >= world.getColumns()) {
-            zombie.setX(world.getColumns() - 0.01);
         }
+    }
+
+    private void removeIfEscapedRight(
+            TickContext context,
+            SimulationWorld world,
+            ZombieInstance zombie
+    ) {
+        if (zombie.isDead()
+                || zombie.getDirection() <= 0
+                || zombie.getX() < world.getColumns()) {
+            return;
+        }
+        zombie.putState("ESCAPED_MAP", true);
+        zombie.kill();
+        context.emit(zombie.getSpec().getName()
+                + " left the battlefield and was removed.");
     }
 
 

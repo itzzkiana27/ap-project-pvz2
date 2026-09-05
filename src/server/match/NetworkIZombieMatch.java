@@ -847,8 +847,8 @@ public final class NetworkIZombieMatch {
                 brains[zombie.row] = true;
                 zombie.hp = 0;
                 zombie.state = "BRAIN_EATEN";
-            } else if (zombie.direction > 0 && zombie.x >= COLUMNS + .05) {
-                // A reversed Prospector that escapes the right edge is spent.
+            } else if (zombie.direction > 0 && zombie.x >= COLUMNS) {
+                // Any reversed zombie dies as soon as it leaves the right edge.
                 zombie.hp = 0;
                 zombie.state = "ESCAPED";
             }
