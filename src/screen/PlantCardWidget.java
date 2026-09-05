@@ -11,17 +11,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Scaling;
 
-/**
- * Reusable plant card: icon, an optional top-left badge (level), a bottom
- * label (cost or seed-packet progress), a locked tint, and a background that
- * swaps between three states -- ready (default), selected (picked), and
- * boosted (gold, takes priority over selected when both apply). Shared by
- * CollectionScreen's plant grid and PlantSelectionScreen's browse grid +
- * sidebar slots, so all render plant info identically instead of each
- * screen re-implementing its own card (per the spec's explicit reuse
- * requirement). Intended to back the in-game HUD's selected-plant tray too,
- * once that screen exists.
- */
 public final class PlantCardWidget extends Table {
 
     private final Texture readyBackground;
@@ -91,8 +80,6 @@ public final class PlantCardWidget extends Table {
         refreshBackground();
     }
 
-    /** Boosted (gold) wins over selected when a card is both, since the boost
-     *  is the rarer status and the more useful thing to surface at a glance. */
     private void refreshBackground() {
         Texture background = boosted ? goldBackground : (selected ? selectedBackground : readyBackground);
         setBackground(new TextureRegionDrawable(new TextureRegion(background)));

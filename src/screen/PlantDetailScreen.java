@@ -1,6 +1,5 @@
 package screen;
 
-import screen.PamAssetQuality;
 import com.badlogic.gdx.files.FileHandle;
 import model.enums.PlantType;
 import pvz.libpvz.pam.PamPlayer;
@@ -35,24 +34,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/**
- * Full-screen plant detail view, following the almanac-style mockup: portrait +
- * seed-packet progress on the left, stat grid + plant food on the right, with
- * back navigation and prev/next arrows to cycle the unlocked roster.
- *
- * ASSUMPTIONS (flagged because the model doesn't carry this data today):
- *  - "Range" and "Special" have no backing field on PlantDefinition, so those two
- *    rows render their icon + label with a placeholder value ("--").
- *  - The yellow flavor/backstory paragraph in the mockup has no matching field
- *    (baseAbility has no public getter today), so it's omitted.
- *  - "Show Mint Stats" is implemented as a pure UI toggle: checked reveals the
- *    next-level ("current > next") preview on each stat row; unchecked shows the
- *    current level only. There's no dedicated "mint stats" concept in the model.
- *  - No family badge or tag icons are rendered at all: there are no image assets
- *    for plant families or tags, and no field on PlantDefinition/PlantCategory/
- *    PlantTag maps a regular plant to a specific mint family (e.g. Kernel-pult ->
- *    Arma-mint). If assets and a data field are added later, this can be wired in.
- */
+
 public final class PlantDetailScreen implements Screen {
 
     private static final String ASSET_ROOT = "ui/collection/";
@@ -220,6 +202,8 @@ public final class PlantDetailScreen implements Screen {
 
         column.add(buildSeedPacketBar(card)).width(320f).padTop(10f).row();
 
+        column.add(buildUpgradeButton(view, card)).width(320f).height(60f).padTop(10f).row();
+
         TextButton findMoreButton = new TextButton("FIND MORE", skin, "purple");
         findMoreButton.addListener(new ChangeListener() {
             @Override
@@ -232,12 +216,51 @@ public final class PlantDetailScreen implements Screen {
         return column;
     }
 
-    /**
-     * Live idle animation for the detail portrait, resolved the same way
-     * GameplayScreen resolves gameplay plant idles. Falls back to the static
-     * collection icon (via PamEnvironmentActor's fallback texture) for types
-     * with no PAM in the supplied asset pack (e.g. CAT_TAIL / CATTAIL_MINT).
-     */
+    private TextButton buildUpgradeButton(PlantCollectionView view, PlantCard card) {
+        if (!card.canUpgrade()) {
+            TextButton maxButton = new TextButton("MAX LEVEL", skin, "brown");
+            maxButton.setDisabled(true);
+            return maxButton;
+        }
+
+        model.user.User user = Store.getLoggedInUser();
+        int seedPackets = card.getSeedPackets();
+        int seedCost = card.getUpgradeSeedPacketCost();
+        int coinCost = card.getUpgradeCoinCost();
+        int coins = user == null ? 0 : user.getCoins();
+        boolean enoughSeeds = seedPackets >= seedCost;
+        boolean enoughCoins = coins >= coinCost;
+        boolean upgradeReady = enoughSeeds && enoughCoins;
+
+        String text;
+        if (!enoughSeeds) {
+            text = "NEED " + (seedCost - seedPackets) + " SEEDS";
+        } else if (!enoughCoins) {
+            text = "NEED " + (coinCost - coins) + " COINS";
+        } else {
+            text = "UPGRADE";
+        }
+
+        TextButton upgradeButton = new TextButton(text, skin, upgradeReady ? "green_small" : "brown");
+        upgradeButton.setDisabled(!upgradeReady);
+        if (upgradeReady) {
+            upgradeButton.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    model.Result<PlantCollectionView> result = controller.upgradePlant(
+                            Store.getLoggedInUser(), view.getDefinition().getName());
+                    if (result.getStatus()) {
+                        toast.showInfo(result.getMessage());
+                        buildScreen();
+                    } else {
+                        toast.showError(result.getMessage());
+                    }
+                }
+            });
+        }
+        return upgradeButton;
+    }
+
     private Actor buildPlantIdleActor(PlantType type) {
         Texture fallback = loadTexture(PLANT_ICON_ROOT
                 + type.name().toLowerCase(Locale.ROOT) + ".png");

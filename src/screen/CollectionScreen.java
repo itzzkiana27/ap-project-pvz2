@@ -33,10 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Graphical collection screen: Plants / Zombies tabs, a filterable grid, and a
- * detail popup per creature, styled consistently with MainMenuScreen / NewsDialog.
- */
+
 public final class CollectionScreen implements Screen {
 
     private static final String ASSET_ROOT = "ui/collection/";
@@ -176,15 +173,6 @@ public final class CollectionScreen implements Screen {
         footerBar.add(collectedLabel).expandX().right();
     }
 
-    private void addComingSoonListener(Actor actor, String name) {
-        actor.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor source) {
-                toast.showInfo(name + " is not connected yet.");
-            }
-        });
-    }
-
     // ---------------------------------------------------------------- top bar
 
     // buildTopBar -- swap the "BACK" text button for a corner close button
@@ -235,9 +223,6 @@ public final class CollectionScreen implements Screen {
         return resources;
     }
 
-    /** Collection is opened from the Adventure screen's HUD; MenuGraph already
-     *  knows COLLECTION exits back to GAME, so defer to it instead of
-     *  hardcoding the destination here. */
     private void goBackToAdventure() {
         if (game.returnFromMenuShortcut()) {
             return;
