@@ -1070,7 +1070,7 @@ public class GameEngine implements MowerState {
         }
         int current = Math.max(0, Math.min(gameMap.getColumns() - 1, zombie.getColumn()));
         Plant plant = gameMap.getPlantForZombieAttack(new Position(zombie.getRow(), current));
-        if (plant != null && !plant.getBooleanState("TRANSFORMED")) {
+        if (isZombieBlockingPlant(plant)) {
             return plant;
         }
         int next = current + zombie.getDirection();
@@ -1078,12 +1078,27 @@ public class GameEngine implements MowerState {
             double distance = Math.abs(zombie.getX() - (next + 0.5));
             if (distance <= 0.55) {
                 plant = gameMap.getPlantForZombieAttack(new Position(zombie.getRow(), next));
-                if (plant != null && !plant.getBooleanState("TRANSFORMED")) {
+                if (isZombieBlockingPlant(plant)) {
                     return plant;
                 }
             }
         }
         return null;
+    }
+
+    /**
+     * Potato Mines are ground traps, not edible blockers. Zombies walk across
+     * them while the mine behavior independently detects contact and detonates
+     * once armed.
+     */
+    private boolean isZombieBlockingPlant(Plant plant) {
+        if (plant == null || plant.getBooleanState("TRANSFORMED")) {
+            return false;
+        }
+        PlantType type = plant.getEffectiveType();
+        boolean mine = type == PlantType.POTATO_MINE
+                || type == PlantType.PRIMAL_POTATO_MINE;
+        return !mine;
     }
 
     public Zombie findCollidingHypnotizedZombie(Zombie source) {

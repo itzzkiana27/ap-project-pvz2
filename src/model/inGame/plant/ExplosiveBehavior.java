@@ -37,6 +37,7 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
 
     private static final double INSTANT_EXPLOSIVE_IDLE_SECONDS = 0.6;
     private static final double INSTANT_EXPLOSIVE_ATTACK_SECONDS = 0.5;
+    private static final double MINE_TRIGGER_DISTANCE_TILES = 0.55;
     private static final double SQUASH_CRUSH_LINGER_SECONDS = 0.6;
     private static final double TANGLE_KELP_ATTACK_LINGER_SECONDS = 2.15;
 
@@ -110,11 +111,30 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
         if (!armed) {
             return;
         }
-        Zombie target = contactZombie(plant, engine, 0);
+        Zombie target = contactMineZombie(plant, engine);
         if (target != null) {
-            int radius = mode == Mode.PRIMAL_MINE ? 1 : 0;
-            engine.damageArea(plant.getPosition(), radius, radius,
-                    boostedDamage(plant, engine), DamageType.NORMAL, true);
+            // Publish the attack before removing the one-shot plant so the
+            // renderer can play the mine explosion and camera-shake effects.
+            plant.markAttacked();
+            int damage = boostedDamage(plant, engine);
+            if (mode == Mode.PRIMAL_MINE) {
+                engine.damageArea(plant.getPosition(), 1, 1,
+                        damage, DamageType.NORMAL, true);
+            } else {
+                // The contact zombie can still be just outside the mine's
+                // integer tile. Damage it directly instead of repeating the
+                // tile lookup that previously missed it.
+                target.markDamageSource(
+                        plant.getEffectiveType().name(), plant.getCategory().name());
+                target.markKillerAttackId(engine.newAttackId());
+                target.receiveDamage(damage, DamageType.NORMAL, engine);
+                if (target.isDead()) {
+                    target.putState("EXPLOSION_DEATH", true);
+                }
+            }
+            engine.recordEvent(plant.getEffectiveType() + " detonated at ("
+                    + plant.getPosition().getColumn() + ", "
+                    + plant.getPosition().getRow() + ").");
             plant.expire(engine);
         }
     }
@@ -227,6 +247,21 @@ public class ExplosiveBehavior extends AbstractTimedBehavior {
     private Zombie contactZombie(Plant plant, GameEngine engine, int columnRadius) {
         for (Zombie zombie : engine.getZombiesInArea(plant.getPosition(), 0, columnRadius)) {
             if (zombie.getRow() == plant.getPosition().getRow()) {
+                return zombie;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Uses the same 0.55-tile collision boundary as zombie attacks. A zombie
+     * normally stops just outside the mine's integer tile, so an integer-only
+     * area lookup misses it and leaves the armed mine waiting forever.
+     */
+    private Zombie contactMineZombie(Plant plant, GameEngine engine) {
+        double mineCenterX = plant.getPosition().getColumn() + 0.5;
+        for (Zombie zombie : engine.getZombiesInLane(plant.getPosition().getRow())) {
+            if (Math.abs(zombie.getX() - mineCenterX) <= MINE_TRIGGER_DISTANCE_TILES) {
                 return zombie;
             }
         }

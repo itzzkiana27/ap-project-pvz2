@@ -14,6 +14,8 @@ import java.util.Set;
 
 /** Mutable per-session state for chapter and special-level rules. */
 public final class AdventureRuntimeState {
+    private static final int BOSS_CONVEYOR_SPEED_MULTIPLIER = 4;
+
     private final AdventureLevelConfig config;
     private final Set<TileCoordinate> protectedTiles = new LinkedHashSet<>();
     private final Map<PlantType, Integer> conveyorPackets = new EnumMap<>(PlantType.class);
@@ -100,7 +102,13 @@ public final class AdventureRuntimeState {
 
     public boolean conveyorPacketDue() {
         conveyorTicks++;
-        if (conveyorTicks >= config.getConveyorIntervalTicks()) {
+        int intervalTicks = config.getConveyorIntervalTicks();
+        if (config.isBossDeferred()) {
+            // Boss battles need four times the normal plant supply rate. The
+            // default 12-second conveyor interval therefore becomes 3 seconds.
+            intervalTicks = Math.max(1, intervalTicks / BOSS_CONVEYOR_SPEED_MULTIPLIER);
+        }
+        if (conveyorTicks >= intervalTicks) {
             conveyorTicks = 0;
             return true;
         }
