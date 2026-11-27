@@ -17,7 +17,18 @@ Boss fights are outside the current Phase 1 scope.
 
 ## Screenshots
 
-Screenshots and a gameplay demo can be added here to show the graphical interface and gameplay.
+### Account Registration
+![Registration screen](registration.png)
+
+### Adventure Gameplay — Big Wave Beach
+![Big Wave Beach gameplay showing the battlefield, plant selection, and wave progress](platform.png)
+
+### News and Updates
+![In-game news and newly unlocked zombie notifications](news-updates.png)
+
+### Mini-Game Vault
+![Travel Log mini-game vault showing available and locked mini-games](minigame.png)
+
 
 ## Tech stack
 
