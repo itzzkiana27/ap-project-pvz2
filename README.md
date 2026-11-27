@@ -1,44 +1,86 @@
-# PVZ2
+# Plants vs. Zombies 2
 
-Command-line implementation of the mandatory Phase-1 Plants vs. Zombies 2 project.
+A graphical, Java-based desktop game inspired by **Plants vs. Zombies 2**, developed as a team project for the Advanced Programming course at Sharif University of Technology.
 
-## Creators
+The project recreates the core gameplay experience and expands it with several game systems, plant and zombie variants, and minigames.
 
-- Amirreza SeyedHossaini - 404105948
-- Setareh Frozan - 404171166
-- Kiana Amani - 404170997
+## Features
 
-## Requirements
+- **Adventure mode** with the core plant-versus-zombie gameplay loop
+- **Plant collection** and **greenhouse** systems
+- **In-game shop** for purchasing items and upgrades
+- **Quests** and a **leaderboard**
+- **Three minigames** included in the Phase 1 scope
+- Additional plant and zombie implementations, including the canonical blue-row content
 
-- Java 21
-- The checked-in Gradle wrapper
+Boss fights are outside the current Phase 1 scope.
 
-## Build and verification
+## Screenshots
+
+Screenshots and a gameplay demo can be added here to show the graphical interface and gameplay.
+
+## Tech stack
+
+- **Java 21**
+- **LibGDX 1.14.2** for the game framework and desktop graphics
+- **Gradle** for build and dependency management
+- **Gson** for JSON handling
+- **JUnit 5** for testing
+- **Checkstyle** and **PMD** for code-quality checks
+
+## Getting started
+
+### Prerequisites
+
+- JDK 21
+- Git
+
+The project includes the Gradle wrapper, so a separate Gradle installation is not required.
+
+### Clone the repository
 
 ```bash
-gradle clean test checkstyleMain checkstyleTest pmdMain pmdTest build
+git clone https://github.com/itzzkiana27/ap-project-pvz2.git
+cd ap-project-pvz2
 ```
 
-The normal executable entry point is `Main`. After a successful build:
+### Run the game
+
+On macOS, Linux, or Windows:
 
 ```bash
-gradle run
+./gradlew run
 ```
 
-Phase-1 reviewer commands and requirement evidence are in
-[`docs/phase1-audit/reviewer-guide.md`](docs/phase1-audit/reviewer-guide.md).
-The reconciled architecture is in [`UML.puml`](UML.puml) and
-[`docs/uml/final.png`](docs/uml/final.png).
+On Windows Command Prompt, use:
 
-## Scope
+```bat
+gradlew.bat run
+```
 
-Mandatory Adventure, collection, greenhouse, shop, quests, leaderboard, and the
-three mandatory minigames are implemented. Boss fights remain deferred to
-Phase 2 as required. Implemented bonus work—including all canonical blue-row
-plants and zombies—is explicitly identified in
-[`docs/phase1-audit/bonus-scope.md`](docs/phase1-audit/bonus-scope.md).
+### Build and run checks
 
-## Audit status
+```bash
+./gradlew clean test checkstyleMain checkstyleTest pmdMain pmdTest build
+```
 
-The Phase-1 integration audit is complete but intentionally **not committed,
-pushed, or tagged**. Create the Phase-1 tag only after reviewer approval.
+## Project documentation
+
+- [Phase 1 reviewer guide](docs/phase1-audit/reviewer-guide.md)
+- [Bonus feature scope](docs/phase1-audit/bonus-scope.md)
+- [UML source](UML.puml)
+- [UML diagram](docs/uml/final.png)
+
+## Team and contribution
+
+This was an officially collaborative course project developed by:
+
+- Amirreza SeyedHossaini
+- Setareh Frozan
+- **Kiana Amani**
+
+I contributed the majority of the codebase while collaborating with the rest of the team. The project involved implementing and integrating the game's systems into a single graphical application.
+
+## Notes
+
+This repository is a personal portfolio mirror of the team project. The original course project was developed collaboratively; contributions are described here to make individual work clear without presenting the project as a solo effort.
